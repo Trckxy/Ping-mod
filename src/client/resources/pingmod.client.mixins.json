@@ -10,6 +10,7 @@
     "BlockEntityRenderMixin",
     "ParticleCullingMixin",
     "accessor.OptionsSubScreenAccessor",
+    "RenderDistanceSaveMixin",
     "VideoSettingsScreenMixin"
   ],
   "injectors": {

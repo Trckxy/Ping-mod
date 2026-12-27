@@ -78,14 +78,17 @@ public final class MemoryConfig {
             return;
         }
         long now = System.nanoTime();
-        if (now < nextCheckNanos) return;
+        if (lastAppliedRenderDistance >= 0 && now - nextCheckNanos < 0) return;
         nextCheckNanos = now + 10_000_000_000L;
 
         int current = client.options.renderDistance().get();
-        if (lastAppliedRenderDistance < 0 || current != lastAppliedRenderDistance) {
+        if (current != lastAppliedRenderDistance) {
+            boolean manualChange = lastAppliedRenderDistance >= 0;
             preferredRenderDistance = current;
             lastAppliedRenderDistance = current;
             lowMemoryChecks = 0;
+            // Give a new manual choice a full sampling interval before adjusting it.
+            if (manualChange) return;
         }
 
         int next = current;
@@ -104,17 +107,23 @@ public final class MemoryConfig {
         }
 
         if (next != current) {
-            client.options.renderDistance().set(next);
-            client.options.save();
             lastAppliedRenderDistance = next;
+            client.options.renderDistance().set(next);
+            client.options.broadcastOptions();
         }
+    }
+
+    // Preserve manual changes, including ones made between memory samples.
+    public static int distanceForSave(int current) {
+        return preferredRenderDistance >= 2 && current == lastAppliedRenderDistance
+            ? preferredRenderDistance : current;
     }
 
     public static void restorePreferredRenderDistance(Minecraft client) {
         if (preferredRenderDistance >= 2 && preferredRenderDistance != lastAppliedRenderDistance
                 && client.options.renderDistance().get() == lastAppliedRenderDistance) {
             client.options.renderDistance().set(preferredRenderDistance);
-            client.options.save();
+            client.options.broadcastOptions();
         }
         preferredRenderDistance = -1;
         lastAppliedRenderDistance = -1;
