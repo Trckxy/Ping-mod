@@ -46,9 +46,14 @@ public final class CoveredBlockCheck {
         }
 
         int index = (y << 8) | (z << 4) | x;
-        // The compiler already read this block. X advances first, so a known
-        // opening immediately to the west can save all remaining lookups.
-        solidRender[index] = state.isSolidRender() ? SOLID : NON_SOLID;
+        // Let Minecraft draw non-solid models, which can extend outside their cell.
+        // Still remember the opening for adjacent solid blocks.
+        if (!state.isSolidRender()) {
+            solidRender[index] = NON_SOLID;
+            return false;
+        }
+        solidRender[index] = SOLID;
+        // X advances first, so the west neighbor is often already known.
         if (x > 0 && solidRender[index - 1] == NON_SOLID) return false;
 
         // Unknown neighbors still need checking. Never wrap across section edges.
