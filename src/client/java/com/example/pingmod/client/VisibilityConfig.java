@@ -14,6 +14,7 @@ public final class VisibilityConfig {
     private static final String LEGACY_KEY = "hide-covered-blocks";
     private static final String SIX_FACE_KEY = "six-face-block-check";
     private static final String BLOCK_ENTITY_KEY = "block-entity-culling";
+    private static final String CAMERA_KEY = "camera-block-culling";
     private static final String MOB_KEY = "mob-occlusion";
 
     private static final boolean SODIUM = FabricLoader.getInstance().isModLoaded("sodium");
@@ -21,6 +22,7 @@ public final class VisibilityConfig {
     private static final int SIX_FACE = 1;
     private static final int LEAVES = 2;
     private static final int BLOCK_ENTITIES = 4;
+    private static final int CAMERA = 16;
     private static final int MOBS = 8;
     private static final long SAVE_DELAY_NANOS = 1_000_000_000L;
     private static final long REBUILD_DELAY_NANOS = 200_000_000L;
@@ -30,6 +32,7 @@ public final class VisibilityConfig {
     private static boolean sixFaceBlockCheckEnabled;
     private static volatile boolean blockEntityCullingEnabled = false;
     private static volatile boolean mobOcclusionEnabled = false;
+    private static volatile boolean cameraBlockCullingEnabled;
     private static boolean leafCullingEnabled;
     private static Path configPath;
     private static int savedFlags;
@@ -39,7 +42,8 @@ public final class VisibilityConfig {
     // Preserve the stored six-face preference even when Sodium disables it at runtime.
     private static int preferenceFlags() {
         return (sixFaceBlockCheckEnabled ? SIX_FACE : 0) | (leafCullingEnabled ? LEAVES : 0)
-            | (blockEntityCullingEnabled ? BLOCK_ENTITIES : 0) | (mobOcclusionEnabled ? MOBS : 0);
+            | (blockEntityCullingEnabled ? BLOCK_ENTITIES : 0) | (mobOcclusionEnabled ? MOBS : 0)
+            | (cameraBlockCullingEnabled ? CAMERA : 0);
     }
 
     private static void scheduleSave() {
@@ -63,6 +67,7 @@ public final class VisibilityConfig {
         sixFaceBlockCheckEnabled = Boolean.parseBoolean(settings.getProperty(SIX_FACE_KEY, legacy));
         blockEntityCullingEnabled = Boolean.parseBoolean(settings.getProperty(BLOCK_ENTITY_KEY, legacy));
         leafCullingEnabled = Boolean.parseBoolean(settings.getProperty("leaf-culling", "false"));
+        cameraBlockCullingEnabled = Boolean.parseBoolean(settings.getProperty(CAMERA_KEY, "false"));
         mobOcclusionEnabled = Boolean.parseBoolean(settings.getProperty(MOB_KEY, "false"));
         savedFlags = preferenceFlags();
         applyRenderSettings(client);
@@ -74,7 +79,7 @@ public final class VisibilityConfig {
             Properties settings = new Properties();
             settings.load(input);
             boolean recognized = false;
-            for (String key : new String[]{LEGACY_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY, "leaf-culling"}) {
+            for (String key : new String[]{LEGACY_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY, CAMERA_KEY, "leaf-culling"}) {
                 String value = settings.getProperty(key);
                 if (value == null) continue;
                 recognized = true;
@@ -98,6 +103,15 @@ public final class VisibilityConfig {
     public static boolean isSixFaceBlockCheckEnabled() { return !SODIUM && sixFaceBlockCheckEnabled; }
     public static boolean isBlockEntityCullingEnabled() { return blockEntityCullingEnabled; }
     public static boolean isMobOcclusionEnabled() { return mobOcclusionEnabled; }
+
+    public static boolean isCameraBlockCullingEnabled() { return !SODIUM && cameraBlockCullingEnabled; }
+
+    public static void setCameraBlockCullingEnabled(boolean value) {
+        if (!SODIUM && cameraBlockCullingEnabled != value) {
+            cameraBlockCullingEnabled = value;
+            scheduleSave();
+        }
+    }
 
     // Compatibility aliases for older menu/integration code.
     public static boolean isLeafCullingEnabled() { return leafCullingEnabled; }
@@ -163,6 +177,7 @@ public final class VisibilityConfig {
         properties.setProperty("leaf-culling", Boolean.toString(leafCullingEnabled));
         properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
         properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
+        properties.setProperty(CAMERA_KEY, Boolean.toString(cameraBlockCullingEnabled));
         properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
         // Back up only a valid file. A blocked backup must not block the primary save.
         Properties previous = read(configPath);

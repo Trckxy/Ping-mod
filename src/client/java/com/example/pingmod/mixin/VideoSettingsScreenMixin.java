@@ -53,6 +53,11 @@ abstract class VideoSettingsScreenMixin {
         );
         if (VisibilityConfig.isSixFaceAvailable()) {
             list.addSmall(sixFaceOption, leafOption);
+            list.addBig(OptionInstance.createBoolean(
+                "options.pingmod.cameraBlockCulling",
+                VisibilityConfig.isCameraBlockCullingEnabled(),
+                VisibilityConfig::setCameraBlockCullingEnabled
+            ));
         } else {
             list.addBig(leafOption);
         }

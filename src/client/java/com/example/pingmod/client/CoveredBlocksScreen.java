@@ -18,15 +18,15 @@ public final class CoveredBlocksScreen extends Screen {
  private double scrollRemainder;
  private Button blockButton,particleButton,modsButton,doneButton;
  private final List<Button> controls=new ArrayList<>();
- private final int[] rowPositions=new int[5];
+ private final int[] rowPositions=new int[6];
  private static final Component DESCRIPTION_HEADER=Component.literal("DESCRIPTION");
  private Component adaptiveLabel, heapLabel;
  private boolean adaptiveState;
  private boolean refreshHeap=true;
  private int heapPercent=-1;
  private long heapUsed=-1, heapMax=-1;
- private final Component[] cachedLabels=new Component[5];
- private final boolean[] cachedLabelStates=new boolean[5];
+ private final Component[] cachedLabels=new Component[6];
+ private final boolean[] cachedLabelStates=new boolean[6];
  private static final Component LITHIUM_ERROR=Component.literal("Lithium settings error (retry)");
  private Component lithiumLabel;
  private boolean lithiumLabelState;
@@ -43,6 +43,7 @@ public final class CoveredBlocksScreen extends Screen {
   VisibilityConfig.isSixFaceAvailable() ? "Checks all six neighboring faces before skipping a block." : "Six-face checks are disabled while Sodium is installed.",
   "Controls whether fully covered block entities are culled.",
   "Controls mob occlusion while keeping mobs visible in spectator mode.",
+  VisibilityConfig.isSixFaceAvailable() ? "Skips terrain sections outside the camera view or fully behind solid terrain. Experimental." : "Camera block culling is disabled while Sodium handles terrain rendering.",
   "Skips rendering supported distant particles while their simulation continues.",
   "Keeps Lithium’s AI optimizations enabled. The setting is saved to config/lithium.properties; restart Minecraft for the change to take effect.",
   "Automatically lowers render distance by 2 chunks at 85% heap use, then restores 1 chunk after three consecutive 10-second checks below 65%. Off by default. This does not increase the Java heap."
@@ -58,14 +59,14 @@ public final class CoveredBlocksScreen extends Screen {
   blockButton=header(b->blockOpen=!blockOpen); particleButton=header(b->particlesOpen=!particlesOpen); modsButton=header(b->modsOpen=!modsOpen);
   addRenderableWidget(blockButton);addRenderableWidget(particleButton);addRenderableWidget(modsButton);
   controls.clear();
-  for(int i=0;i<6;i++){final int n=i;Button b=Button.builder(Component.empty(),v->{selected=n;if(n<5){setValue(n,!getValue(n));v.setMessage(label(n));}else if(n==5){LithiumToggle.toggle();v.setMessage(lithiumLabel());}}).bounds(x+18,y+90,contentW,row).build();b.setAlpha(0);b.active=false;controls.add(b);addRenderableWidget(b);}
+  for(int i=0;i<7;i++){final int n=i;Button b=Button.builder(Component.empty(),v->{selected=n;if(n<6){setValue(n,!getValue(n));v.setMessage(label(n));}else if(n==6){LithiumToggle.toggle();v.setMessage(lithiumLabel());}}).bounds(x+18,y+90,contentW,row).build();b.setAlpha(0);b.active=false;controls.add(b);addRenderableWidget(b);}
   doneButton=Button.builder(DONE_LABEL,b->Minecraft.getInstance().gui.setScreen(parent)).bounds(x+18,doneY,contentW,row).build();doneButton.setAlpha(0);addRenderableWidget(doneButton);
  }
  private Button header(Button.OnPress action){Button b=Button.builder(Component.empty(),action).bounds(x+18,y+45,contentW,row+7).build();b.setAlpha(0);return b;}
  @Override public void tick(){super.tick();refreshHeap=true;blockAnim=step(blockAnim,blockOpen);particleAnim=step(particleAnim,particlesOpen);modsAnim=step(modsAnim,modsOpen);}
  private static float step(float v,boolean open){float d=(open?1:0)-v;return Math.abs(d)<.018f?(open?1:0):v+d*.30f;}
- private boolean getValue(int i){return switch(i){case 0->VisibilityConfig.isLeafCullingEnabled();case 1->VisibilityConfig.isSixFaceBlockCheckEnabled();case 2->VisibilityConfig.isBlockEntityCullingEnabled();case 3->VisibilityConfig.isMobOcclusionEnabled();default->ParticleCullingConfig.isEnabled();};}
- private void setValue(int i,boolean v){switch(i){case 0->VisibilityConfig.setLeafCullingEnabled(v);case 1->VisibilityConfig.setSixFaceBlockCheckEnabled(v);case 2->VisibilityConfig.setBlockEntityCullingEnabled(v);case 3->VisibilityConfig.setMobOcclusionEnabled(v);default->ParticleCullingConfig.setEnabled(v);}}
+ private boolean getValue(int i){return switch(i){case 0->VisibilityConfig.isLeafCullingEnabled();case 1->VisibilityConfig.isSixFaceBlockCheckEnabled();case 2->VisibilityConfig.isBlockEntityCullingEnabled();case 3->VisibilityConfig.isMobOcclusionEnabled();case 4->VisibilityConfig.isCameraBlockCullingEnabled();default->ParticleCullingConfig.isEnabled();};}
+ private void setValue(int i,boolean v){switch(i){case 0->VisibilityConfig.setLeafCullingEnabled(v);case 1->VisibilityConfig.setSixFaceBlockCheckEnabled(v);case 2->VisibilityConfig.setBlockEntityCullingEnabled(v);case 3->VisibilityConfig.setMobOcclusionEnabled(v);case 4->VisibilityConfig.setCameraBlockCullingEnabled(v);default->ParticleCullingConfig.setEnabled(v);}}
  private Component lithiumLabel(){
   boolean enabled=LithiumToggle.isEnabled();
   if(LithiumToggle.hasError())return LITHIUM_ERROR;
@@ -73,11 +74,13 @@ public final class CoveredBlocksScreen extends Screen {
   return lithiumLabel;
  }
  private static final Component SODIUM_LABEL=Component.literal("Six-Face Block Check: OFF (Sodium)");
+ private static final Component CAMERA_SODIUM_LABEL=Component.literal("Camera Block Culling: OFF (Sodium)");
  private Component label(int i){
+  if(i==4&&!VisibilityConfig.isSixFaceAvailable())return CAMERA_SODIUM_LABEL;
   if(i==1&&!VisibilityConfig.isSixFaceAvailable())return SODIUM_LABEL;
   boolean value=getValue(i);
   if(cachedLabels[i]==null||cachedLabelStates[i]!=value){
-   String k=switch(i){case 0->"options.pingmod.leafCulling";case 1->"options.pingmod.sixFaceBlockCheck";case 2->"options.pingmod.blockEntityCulling";case 3->"options.pingmod.mobOcclusion";default->"options.pingmod.particleCulling";};
+   String k=switch(i){case 0->"options.pingmod.leafCulling";case 1->"options.pingmod.sixFaceBlockCheck";case 2->"options.pingmod.blockEntityCulling";case 3->"options.pingmod.mobOcclusion";case 4->"options.pingmod.cameraBlockCulling";default->"options.pingmod.particleCulling";};
    cachedLabels[i]=i==0?Component.literal("Leaf Culling: "+(value?"ON":"OFF")):Component.translatable(k+(value?".on":".off"));
    cachedLabelStates[i]=value;
   }
@@ -85,16 +88,16 @@ public final class CoveredBlocksScreen extends Screen {
  }
  @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float pt){
   int bx=x+18, bw=contentW, headH=row+7;
-  int by=y+42, py=by+headH+gap+(int)(4*(row+gap)*blockAnim), myy=py+headH+gap+(int)((row+gap)*particleAnim);
+  int by=y+42, py=by+headH+gap+(int)(5*(row+gap)*blockAnim), myy=py+headH+gap+(int)((row+gap)*particleAnim);
   int contentBottom=myy+headH+gap+(int)(3*(row+gap)*modsAnim), maxViewportBottom=doneY-12;
   maxScroll=Math.max(0,contentBottom-maxViewportBottom); scrollOffset=Math.max(0,Math.min(scrollOffset,maxScroll)); int sy=scrollOffset;
   int viewportTop=y+38, viewportBottom=doneY-8;
   position(blockButton,bx,by-sy,bw,headH);blockButton.active=fullyVisible(by-sy,headH,viewportTop,viewportBottom);
   position(particleButton,bx,py-sy,bw,headH);particleButton.active=fullyVisible(py-sy,headH,viewportTop,viewportBottom);
   position(modsButton,bx,myy-sy,bw,headH);modsButton.active=fullyVisible(myy-sy,headH,viewportTop,viewportBottom);
-  int[] yy=rowPositions; for(int i=0;i<4;i++)yy[i]=by+headH+gap+i*(row+gap); yy[4]=py+headH+gap;
-  for(int i=0;i<5;i++){Button b=controls.get(i);int itemY=yy[i]-sy;position(b,bx,itemY,bw,row);float animation=i<4?blockAnim:particleAnim;b.active=(i!=1||VisibilityConfig.isSixFaceAvailable())&&animation>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom);if(animation>.01f&&itemY+row>viewportTop&&itemY<viewportBottom){Component message=label(i);if(b.getMessage()!=message)b.setMessage(message);}}
-  Button lithiumControl=controls.get(5);int lithiumY=myy-sy+headH+gap;position(lithiumControl,bx,lithiumY,bw,row);lithiumControl.active=modsAnim>.97f&&fullyVisible(lithiumY,row,viewportTop,viewportBottom);
+  int[] yy=rowPositions; for(int i=0;i<5;i++)yy[i]=by+headH+gap+i*(row+gap); yy[5]=py+headH+gap;
+  for(int i=0;i<6;i++){Button b=controls.get(i);int itemY=yy[i]-sy;position(b,bx,itemY,bw,row);float animation=i<5?blockAnim:particleAnim;b.active=((i!=1&&i!=4)||VisibilityConfig.isSixFaceAvailable())&&animation>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom);if(animation>.01f&&itemY+row>viewportTop&&itemY<viewportBottom){Component message=label(i);if(b.getMessage()!=message)b.setMessage(message);}}
+  Button lithiumControl=controls.get(6);int lithiumY=myy-sy+headH+gap;position(lithiumControl,bx,lithiumY,bw,row);lithiumControl.active=modsAnim>.97f&&fullyVisible(lithiumY,row,viewportTop,viewportBottom);
   position(doneButton,bx,doneY,bw,row);doneButton.active=true;
   rounded(g,x,y,w,h,0xD0181818);rounded(g,descX,y+12,descW,h-24,0xE0101010);
   super.extractRenderState(g,mx,my,pt);
@@ -103,8 +106,8 @@ public final class CoveredBlocksScreen extends Screen {
   drawHeader(g,"BLOCK",bx,by-sy,bw,headH,blockAnim,mx,my);
   drawHeader(g,"PARTICLES",bx,py-sy,bw,headH,particleAnim,mx,my);
   drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
-  for(int i=0;i<4;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
-  drawSetting(g,bx,yy[4]-sy,bw,row,4,particleAnim,mx,my);
+  for(int i=0;i<5;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
+  drawSetting(g,bx,yy[5]-sy,bw,row,5,particleAnim,mx,my);
   if(modsAnim>.01f&&lithiumY+row>viewportTop&&lithiumY<viewportBottom){rounded(g,bx,lithiumY,bw,row,alpha(0xFF303030,modsAnim));g.centeredText(font,lithiumLabel(),bx+bw/2,lithiumY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
   if(modsAnim>.01f){
    int adaptiveY=lithiumY+row+gap;
@@ -145,7 +148,7 @@ public final class CoveredBlocksScreen extends Screen {
 
   int bx=x+18,bw=contentW,headH=row+7;
   int by=y+42;
-  int py=by+headH+gap+(int)(4*(row+gap)*blockAnim);
+  int py=by+headH+gap+(int)(5*(row+gap)*blockAnim);
   int myy=py+headH+gap+(int)((row+gap)*particleAnim);
   int viewportTop=y+38, viewportBottom=doneY-8;
   int sy=scrollOffset;
@@ -167,7 +170,7 @@ public final class CoveredBlocksScreen extends Screen {
    modsOpen=!modsOpen; return true;
   }
 
-  for(int i=0;i<4;i++){
+  for(int i=0;i<5;i++){
    int itemY=by+headH+gap+i*(row+gap)-sy;
    if(blockAnim>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom)&&inside(mx,my,bx,itemY,bw,row)){
     selected=i;setValue(i,!getValue(i));return true;
@@ -175,17 +178,17 @@ public final class CoveredBlocksScreen extends Screen {
   }
   int particleRow=py+headH+gap-sy;
   if(particleAnim>.97f&&fullyVisible(particleRow,row,viewportTop,viewportBottom)&&inside(mx,my,bx,particleRow,bw,row)){
-   selected=4;setValue(4,!getValue(4));return true;
+   selected=5;setValue(5,!getValue(5));return true;
   }
 
   if(modsAnim>.97f){
    int lithiumY=myy-sy+headH+gap;
    if(fullyVisible(lithiumY,row,viewportTop,viewportBottom)&&inside(mx,my,bx,lithiumY,bw,row)){
-    selected=5;LithiumToggle.toggle();return true;
+    selected=6;LithiumToggle.toggle();return true;
    }
    int adaptiveY=lithiumY+1*(row+gap);
    if(fullyVisible(adaptiveY,row,viewportTop,viewportBottom)&&inside(mx,my,bx,adaptiveY,bw,row)){
-    MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());selected=6;return true;
+    MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());selected=7;return true;
    }
   }
   return super.mouseClicked(event,doubleClick);
