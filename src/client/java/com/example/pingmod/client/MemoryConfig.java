@@ -26,7 +26,7 @@ public final class MemoryConfig {
             Properties properties = new Properties();
             try (var input = Files.newInputStream(configPath)) {
                 properties.load(input);
-                adaptiveRenderDistanceEnabled = Boolean.parseBoolean(properties.getProperty("adaptive-render-distance", "false"));
+                adaptiveRenderDistanceEnabled = Boolean.parseBoolean(properties.getProperty("adaptive-render-distance", "false").trim());
             } catch (IOException | IllegalArgumentException exception) {
                 PingMod.LOGGER.warn("Could not read Ping Mod memory settings.", exception);
                 adaptiveRenderDistanceEnabled = false;

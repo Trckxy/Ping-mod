@@ -53,12 +53,12 @@ public class PingModClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(instance -> {
             clearWorldCaches();
             MemoryConfig.restorePreferredRenderDistance(instance);
-            VisibilityConfig.flushPendingSliderSave(true);
+            VisibilityConfig.flushPendingSave(true);
             ParticleCullingConfig.flushPendingSave(true);
         });
         ClientTickEvents.END_CLIENT_TICK.register(clientInstance -> {
             VisibilityConfig.flushPendingRebuild(clientInstance, false);
-            VisibilityConfig.flushPendingSliderSave(false);
+            VisibilityConfig.flushPendingSave(false);
             ParticleCullingConfig.flushPendingSave(false);
             // Avoid maintaining visibility caches on every tick when their
             // optional render filters are disabled. Clear only on the transition
@@ -88,7 +88,7 @@ public class PingModClient implements ClientModInitializer {
         ScreenEvents.AFTER_INIT.register((clientInstance, screen, scaledWidth, scaledHeight) -> {
             ScreenEvents.remove(screen).register(removed -> {
                 VisibilityConfig.flushPendingRebuild(clientInstance, true);
-                VisibilityConfig.flushPendingSliderSave(true);
+                VisibilityConfig.flushPendingSave(true);
                 ParticleCullingConfig.flushPendingSave(true);
             });
             if (!(screen instanceof TitleScreen)) {

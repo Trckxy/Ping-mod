@@ -20,6 +20,9 @@ public final class VisibilityConfig {
     // Keep the menu preference separate from what chunk workers can see.
     private static final int SIX_FACE = 1;
     private static final int LEAVES = 2;
+    private static final int BLOCK_ENTITIES = 4;
+    private static final int MOBS = 8;
+    private static final long SAVE_DELAY_NANOS = 1_000_000_000L;
     private static final long REBUILD_DELAY_NANOS = 200_000_000L;
     private static volatile int appliedFlags;
     private static boolean rebuildPending;
@@ -29,18 +32,30 @@ public final class VisibilityConfig {
     private static volatile boolean mobOcclusionEnabled = false;
     private static boolean leafCullingEnabled;
     private static Path configPath;
-    private static boolean pendingSliderSave;
-    private static long sliderSaveDeadline;
+    private static int savedFlags;
+    private static boolean pendingSave;
+    private static long saveDeadline;
 
-    public static void flushPendingSliderSave(boolean force) {
-        if (pendingSliderSave && (force || System.nanoTime() - sliderSaveDeadline >= 0)) save();
+    // Preserve the stored six-face preference even when Sodium disables it at runtime.
+    private static int preferenceFlags() {
+        return (sixFaceBlockCheckEnabled ? SIX_FACE : 0) | (leafCullingEnabled ? LEAVES : 0)
+            | (blockEntityCullingEnabled ? BLOCK_ENTITIES : 0) | (mobOcclusionEnabled ? MOBS : 0);
+    }
+
+    private static void scheduleSave() {
+        pendingSave = configPath != null && preferenceFlags() != savedFlags;
+        if (pendingSave) saveDeadline = System.nanoTime() + SAVE_DELAY_NANOS;
+    }
+
+    public static void flushPendingSave(boolean force) {
+        if (pendingSave && (force || System.nanoTime() - saveDeadline >= 0)) save();
     }
 
     private VisibilityConfig() {}
 
     public static void load(Minecraft client) {
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
-        pendingSliderSave = false;
+        pendingSave = false;
         Properties settings = read(configPath);
         if (settings == null) settings = read(backupPath());
         if (settings == null) settings = new Properties();
@@ -49,6 +64,7 @@ public final class VisibilityConfig {
         blockEntityCullingEnabled = Boolean.parseBoolean(settings.getProperty(BLOCK_ENTITY_KEY, legacy));
         leafCullingEnabled = Boolean.parseBoolean(settings.getProperty("leaf-culling", "false"));
         mobOcclusionEnabled = Boolean.parseBoolean(settings.getProperty(MOB_KEY, "false"));
+        savedFlags = preferenceFlags();
         applyRenderSettings(client);
     }
 
@@ -89,7 +105,7 @@ public final class VisibilityConfig {
         if (leafCullingEnabled != value) {
             leafCullingEnabled = value;
             scheduleRebuild();
-            save();
+            scheduleSave();
         }
     }
 
@@ -97,14 +113,14 @@ public final class VisibilityConfig {
         if (!SODIUM && sixFaceBlockCheckEnabled != value) {
             sixFaceBlockCheckEnabled = value;
             scheduleRebuild();
-            save();
+            scheduleSave();
         }
     }
     public static void setBlockEntityCullingEnabled(boolean value) {
-        if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; save(); }
+        if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; scheduleSave(); }
     }
     public static void setMobOcclusionEnabled(boolean value) {
-        if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; save(); }
+        if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; scheduleSave(); }
     }
 
     private static void scheduleRebuild() {
@@ -142,15 +158,22 @@ public final class VisibilityConfig {
         properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
         properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
         properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
+        // Back up only a valid file. A blocked backup must not block the primary save.
+        Properties previous = read(configPath);
+        if (previous != null) {
+            try {
+                ConfigFiles.save(backupPath(), previous, "Ping Mod backup");
+            } catch (IOException exception) {
+                PingMod.LOGGER.warn("Could not back up Ping Mod settings.", exception);
+            }
+        }
         try {
-            // Validate the current file again in case it changed after startup.
-            Properties previous = read(configPath);
-            if (previous != null) ConfigFiles.save(backupPath(), previous, "Ping Mod backup");
             ConfigFiles.save(configPath, properties, "Ping Mod client settings");
-            pendingSliderSave = false;
+            savedFlags = preferenceFlags();
+            pendingSave = false;
         } catch (IOException exception) {
-            pendingSliderSave = true;
-            sliderSaveDeadline = System.nanoTime() + 5_000_000_000L;
+            pendingSave = true;
+            saveDeadline = System.nanoTime() + 5_000_000_000L;
             PingMod.LOGGER.warn("Could not save Ping Mod settings; will retry in five seconds.", exception);
         }
     }
