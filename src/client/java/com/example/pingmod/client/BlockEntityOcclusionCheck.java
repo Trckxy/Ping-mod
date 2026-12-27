@@ -1,7 +1,8 @@
 package com.example.pingmod.client;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.Set;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -27,32 +28,34 @@ public final class BlockEntityOcclusionCheck {
         if (currentLevel != level) {
             cache = null;
             currentLevel = level;
-        } else if (cache != null && !cache.results.isEmpty()) {
+        } else if (cache != null && !cache.visible.isEmpty()) {
             // Expire entries even when no block entities render in the next tick.
-            cache.results.clear();
+            cache.visible.clear();
         }
     }
 
     public static boolean isFullyOccluded(BlockEntity blockEntity) {
-        if (!Minecraft.getInstance().isSameThread()) return false;
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isSameThread() || client.player == null || client.player.isSpectator()) return false;
         Level level = currentLevel;
-        if (level == null || blockEntity.getLevel() != level || blockEntity.isRemoved()) return false;
+        if (level == null || client.level != level || blockEntity.getLevel() != level || blockEntity.isRemoved()) return false;
 
         OcclusionCache active = cache;
         if (active == null) {
             active = new OcclusionCache();
             cache = active;
         }
-        Boolean cached = active.results.get(blockEntity);
-        if (cached != null) return cached;
+        // A neighbor can disappear between frames in the same tick. Only reuse
+        // visible results so an exposed block entity renders immediately.
+        if (active.visible.contains(blockEntity)) return false;
 
         BlockPos pos = blockEntity.getBlockPos();
         if (pos == null) return false;
-        boolean fullyOccluded = checkFullyOccluded(level, pos, active.neighbor);
-        if (active.results.size() < MAX_CACHE_ENTRIES_PER_TICK) {
-            active.results.put(blockEntity, fullyOccluded);
+        if (checkFullyOccluded(level, pos, active.neighbor)) return true;
+        if (active.visible.size() < MAX_CACHE_ENTRIES_PER_TICK) {
+            active.visible.add(blockEntity);
         }
-        return fullyOccluded;
+        return false;
     }
 
     private static boolean checkFullyOccluded(Level level, BlockPos pos, BlockPos.MutableBlockPos neighbor) {
@@ -82,6 +85,6 @@ public final class BlockEntityOcclusionCheck {
 
     private static final class OcclusionCache {
         private final BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
-        private final Map<BlockEntity, Boolean> results = new IdentityHashMap<>();
+        private final Set<BlockEntity> visible = Collections.newSetFromMap(new IdentityHashMap<>());
     }
 }
