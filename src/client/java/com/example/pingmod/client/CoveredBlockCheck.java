@@ -6,6 +6,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class CoveredBlockCheck {
+    private static final byte UNKNOWN = 0;
     private static final byte NON_SOLID = 1;
     private static final byte SOLID = 2;
 
@@ -25,7 +26,7 @@ public final class CoveredBlockCheck {
             check = new CoveredBlockCheck();
         } else {
             SPARE.set(null);
-            java.util.Arrays.fill(check.solidRender, (byte) 0);
+            java.util.Arrays.fill(check.solidRender, UNKNOWN);
         }
         check.minX = section.minBlockX();
         check.minY = section.minBlockY();
@@ -53,23 +54,39 @@ public final class CoveredBlockCheck {
             return false;
         }
         solidRender[index] = SOLID;
-        // X advances first, so the west neighbor is often already known.
-        if (x > 0 && solidRender[index - 1] == NON_SOLID) return false;
 
-        // Unknown neighbors still need checking. Never wrap across section edges.
+        // The compiler normally visits west, below and north first. An opening
+        // on any of those sides rules out culling before we read the region.
+        int westIndex = x == 0 ? -1 : index - 1;
+        byte west = cached(westIndex);
+        if (west == NON_SOLID) return false;
+        int belowIndex = y == 0 ? -1 : index - 256;
+        byte below = cached(belowIndex);
+        if (below == NON_SOLID) return false;
+        int northIndex = z == 0 ? -1 : index - 16;
+        byte north = cached(northIndex);
+        if (north == NON_SOLID) return false;
+
+        // Keep the normal lookup order for unknowns, including section edges.
         return solid(region, currentPos, y == 15 ? -1 : index + 256, 0, 1, 0)
             && solid(region, currentPos, x == 15 ? -1 : index + 1, 1, 0, 0)
-            && solid(region, currentPos, x == 0 ? -1 : index - 1, -1, 0, 0)
+            && (west == SOLID || readFromRegion(region, currentPos, westIndex, -1, 0, 0))
             && solid(region, currentPos, z == 15 ? -1 : index + 16, 0, 0, 1)
-            && solid(region, currentPos, z == 0 ? -1 : index - 16, 0, 0, -1)
-            && solid(region, currentPos, y == 0 ? -1 : index - 256, 0, -1, 0);
+            && (north == SOLID || readFromRegion(region, currentPos, northIndex, 0, 0, -1))
+            && (below == SOLID || readFromRegion(region, currentPos, belowIndex, 0, -1, 0));
+    }
+
+    private byte cached(int index) {
+        return index < 0 ? UNKNOWN : solidRender[index];
     }
 
     private boolean solid(RenderSectionRegion region, BlockPos currentPos, int index, int dx, int dy, int dz) {
-        if (index >= 0) {
-            byte cached = solidRender[index];
-            if (cached != 0) return cached == SOLID;
-        }
+        byte value = cached(index);
+        if (value != UNKNOWN) return value == SOLID;
+        return readFromRegion(region, currentPos, index, dx, dy, dz);
+    }
+
+    private boolean readFromRegion(RenderSectionRegion region, BlockPos currentPos, int index, int dx, int dy, int dz) {
         neighborPos.setWithOffset(currentPos, dx, dy, dz);
         boolean solid = region.getBlockState(neighborPos).isSolidRender();
         if (index >= 0) {
