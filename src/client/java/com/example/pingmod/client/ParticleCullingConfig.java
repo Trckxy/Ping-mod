@@ -6,10 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.SingleQuadParticle;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 
 public final class ParticleCullingConfig {
     private static final String ENABLED_KEY = "cull-distant-particles";
@@ -18,8 +17,6 @@ public final class ParticleCullingConfig {
     private static volatile double distanceSquared = 9216.0;
 
     private static volatile boolean enabled = false;
-    // A null snapshot leaves particles visible when disabled or between worlds.
-    private static volatile Vec3 playerPosition;
     private static Path configPath;
     private static boolean pendingSave;
     private static long saveDeadline;
@@ -32,7 +29,6 @@ public final class ParticleCullingConfig {
     }
 
     public static void load(Minecraft client) {
-        playerPosition = null;
         enabled = false;
         pendingSave = false;
         applyDistance(6);
@@ -61,7 +57,6 @@ public final class ParticleCullingConfig {
             return;
         }
         enabled = value;
-        if (!value) playerPosition = null;
         save();
     }
 
@@ -85,37 +80,10 @@ public final class ParticleCullingConfig {
         saveDeadline = System.nanoTime() + 1_000_000_000L;
     }
 
-    public static void clearPlayerPosition() {
-        playerPosition = null;
-    }
-
-    /** Refreshes the player position once per tick for the per-particle hot path. */
-    public static void updatePlayerPosition(Minecraft client) {
-        Vec3 position = enabled && client.player != null ? client.player.position() : null;
-        if (playerPosition != position) playerPosition = position;
-    }
-
-    public static boolean shouldCull(SingleQuadParticle particle) {
-        Vec3 position = playerPosition;
-        if (position == null) {
-            return false;
-        }
-
-        AABB bounds = particle.getBoundingBox();
-        double dx = position.x < bounds.minX ? bounds.minX - position.x
-            : position.x > bounds.maxX ? position.x - bounds.maxX : 0.0;
-        double limit = distanceSquared;
-        double squared = dx * dx;
-        if (squared > limit) return true;
-
-        double dz = position.z < bounds.minZ ? bounds.minZ - position.z
-            : position.z > bounds.maxZ ? position.z - bounds.maxZ : 0.0;
-        squared += dz * dz;
-        if (squared > limit) return true;
-
-        double dy = position.y < bounds.minY ? bounds.minY - position.y
-            : position.y > bounds.maxY ? position.y - bounds.maxY : 0.0;
-        return squared + dy * dy > limit;
+    // The render camera can move independently of the player, even between ticks.
+    public static boolean shouldCull(SingleQuadParticle particle, Camera camera) {
+        return enabled && camera.isInitialized()
+            && particle.getBoundingBox().distanceToSqr(camera.position()) > distanceSquared;
     }
 
     private static void save() {

@@ -27,7 +27,6 @@ public class PingModClient implements ClientModInitializer {
     private static void clearWorldCaches() {
         MobOcclusionCheck.clearCache();
         BlockEntityOcclusionCheck.clearCache();
-        ParticleCullingConfig.clearPlayerPosition();
         mobOcclusionWasEnabled = false;
         blockEntityCullingWasEnabled = false;
     }
@@ -79,9 +78,6 @@ public class PingModClient implements ClientModInitializer {
             }
             blockEntityCullingWasEnabled = blockEntityCullingEnabled;
 
-            if (ParticleCullingConfig.isEnabled()) {
-                ParticleCullingConfig.updatePlayerPosition(clientInstance);
-            }
             MemoryConfig.updateAdaptiveRenderDistance(clientInstance);
         });
 
