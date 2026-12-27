@@ -39,7 +39,7 @@ public final class CoveredBlocksScreen extends Screen {
  private static final Component MODS_HEADER=Component.literal("MODS");
  private static final Component DONE_LABEL=Component.translatable("gui.done");
  private static final String[] DESCRIPTIONS={
-  "Removes shared internal faces between adjacent leaves. Changing this setting rebuilds chunks.",
+  "Hides shared faces between adjacent leaves. Minecraft already does this for opaque leaves.",
   VisibilityConfig.isSixFaceAvailable() ? "Checks all six neighboring faces before skipping a block." : "Six-face checks are disabled while Sodium is installed.",
   "Controls whether fully covered block entities are culled.",
   "Controls mob occlusion while keeping mobs visible in spectator mode.",

@@ -142,9 +142,15 @@ public final class VisibilityConfig {
     private static void applyRenderSettings(Minecraft client) {
         rebuildPending = false;
         int flags = (isSixFaceBlockCheckEnabled() ? SIX_FACE : 0) | (leafCullingEnabled ? LEAVES : 0);
-        if (flags == appliedFlags) return;
+        int changed = flags ^ appliedFlags;
+        if (changed == 0) return;
         appliedFlags = flags;
-        if (client.level != null) client.levelExtractor.allChanged();
+        if (client.level == null) return;
+
+        // Opaque vanilla leaves already skip shared faces. Keep the preference
+        // for the next graphics change, but avoid rebuilding identical geometry.
+        if (changed == LEAVES && !SODIUM && !client.options.cutoutLeaves().get()) return;
+        client.levelExtractor.allChanged();
     }
 
     private static Path backupPath() {
