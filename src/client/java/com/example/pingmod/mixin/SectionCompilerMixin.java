@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -54,6 +55,7 @@ abstract class SectionCompilerMixin {
     private RenderShape pingmod$avoidCoveredModelCollection(
         RenderShape shape, @Local(ordinal = 2) BlockPos pos,
         @Local(argsOnly = true) RenderSectionRegion region,
+        @Local(ordinal = 0) BlockState state,
         @Share("covered") LocalRef<CoveredBlockCheck> check
     ) {
         if (shape != RenderShape.MODEL) return shape;
@@ -61,7 +63,7 @@ abstract class SectionCompilerMixin {
         if (active == null) return shape;
 
         try {
-            return active.isCovered(region, pos) ? RenderShape.INVISIBLE : shape;
+            return active.isCovered(region, pos, state) ? RenderShape.INVISIBLE : shape;
         } catch (RuntimeException exception) {
             check.set(null);
             if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {

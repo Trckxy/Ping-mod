@@ -106,6 +106,8 @@ public final class MobOcclusionCheck {
         if (!client.isSameThread()) return false;
         Level level = cachedLevel;
         if (level == null || client.level != level || mob.level() != level || mob.isRemoved()) return false;
+        // LevelExtractor keeps the player's mount visible even outside the frustum.
+        if (client.player == null || mob.hasIndirectPassenger(client.player)) return false;
         // An outline or leash can be visible even when the entire body is covered.
         if (client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) return false;
 

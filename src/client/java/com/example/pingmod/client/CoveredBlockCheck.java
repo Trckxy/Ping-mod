@@ -3,8 +3,12 @@ package com.example.pingmod.client;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class CoveredBlockCheck {
+    private static final byte NON_SOLID = 1;
+    private static final byte SOLID = 2;
+
     // Keep only idle scratch space on the worker, never a world or an active compile.
     private static final ThreadLocal<CoveredBlockCheck> SPARE = new ThreadLocal<>();
     private final byte[] solidRender = new byte[4096];
@@ -33,7 +37,7 @@ public final class CoveredBlockCheck {
         SPARE.set(this);
     }
 
-    public boolean isCovered(RenderSectionRegion region, BlockPos currentPos) {
+    public boolean isCovered(RenderSectionRegion region, BlockPos currentPos, BlockState state) {
         int x = currentPos.getX() - minX;
         int y = currentPos.getY() - minY;
         int z = currentPos.getZ() - minZ;
@@ -41,8 +45,13 @@ public final class CoveredBlockCheck {
             return false;
         }
 
-        // X varies fastest, then Z, then Y. Read across section edges without caching.
         int index = (y << 8) | (z << 4) | x;
+        // The compiler already read this block. X advances first, so a known
+        // opening immediately to the west can save all remaining lookups.
+        solidRender[index] = state.isSolidRender() ? SOLID : NON_SOLID;
+        if (x > 0 && solidRender[index - 1] == NON_SOLID) return false;
+
+        // Unknown neighbors still need checking. Never wrap across section edges.
         return solid(region, currentPos, y == 15 ? -1 : index + 256, 0, 1, 0)
             && solid(region, currentPos, x == 15 ? -1 : index + 1, 1, 0, 0)
             && solid(region, currentPos, x == 0 ? -1 : index - 1, -1, 0, 0)
@@ -54,12 +63,12 @@ public final class CoveredBlockCheck {
     private boolean solid(RenderSectionRegion region, BlockPos currentPos, int index, int dx, int dy, int dz) {
         if (index >= 0) {
             byte cached = solidRender[index];
-            if (cached != 0) return cached == 2;
+            if (cached != 0) return cached == SOLID;
         }
         neighborPos.setWithOffset(currentPos, dx, dy, dz);
         boolean solid = region.getBlockState(neighborPos).isSolidRender();
         if (index >= 0) {
-            solidRender[index] = (byte) (solid ? 2 : 1);
+            solidRender[index] = solid ? SOLID : NON_SOLID;
         }
         return solid;
     }
