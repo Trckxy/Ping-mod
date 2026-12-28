@@ -4,6 +4,8 @@ import com.example.pingmod.PingMod;
 import com.example.pingmod.client.CameraBlockCulling;
 import com.example.pingmod.client.VisibilityConfig;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -12,6 +14,7 @@ import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSectionBufferSlice;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Final;
@@ -27,6 +30,7 @@ abstract class CameraBlockCullingMixin {
     @Unique private static final ChunkSectionLayer[] PINGMOD_NO_LAYERS = new ChunkSectionLayer[0];
     @Unique private final CameraBlockCulling pingmod$culling = new CameraBlockCulling();
     @Unique private boolean pingmod$active;
+    @Unique private boolean pingmod$skipEmptyLayers;
     @Unique private long pingmod$retryAt;
     @Unique private boolean pingmod$warned;
 
@@ -45,6 +49,7 @@ abstract class CameraBlockCullingMixin {
         try {
             if (pingmod$culling.begin(levelRenderState.cameraRenderState)) {
                 pingmod$culling.collect(sections, sectionRenderDispatcher, now, fadeDuration);
+                pingmod$skipEmptyLayers = VisibilityConfig.areCompileOptimizationsEnabled();
                 pingmod$active = true;
             }
         } catch (RuntimeException e) {
@@ -70,6 +75,20 @@ abstract class CameraBlockCullingMixin {
             pingmod$disableCulling(e);
         }
         return layers;
+    }
+
+    // After six-face compilation, use the current mesh's actual layer draw.
+    // Vanilla discards a null draw after looking up the buffer. Skip that lookup
+    // without caching layer flags or changing the order of any drawable layers.
+    @WrapOperation(method = "extractSectionDrawGroups", require = 0,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;getRenderSectionSlice(Lnet/minecraft/client/renderer/chunk/SectionMesh;Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;)Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSectionBufferSlice;"))
+    private RenderSectionBufferSlice pingmod$lookupLayer(SectionRenderDispatcher dispatcher,
+            SectionMesh mesh, ChunkSectionLayer layer, Operation<RenderSectionBufferSlice> original,
+            @Local SectionMesh.SectionDraw draw) {
+        if (draw == null && pingmod$active && pingmod$skipEmptyLayers && mesh.getClass() == CompiledSectionMesh.class) {
+            return null;
+        }
+        return original.call(dispatcher, mesh, layer);
     }
 
     @Unique
