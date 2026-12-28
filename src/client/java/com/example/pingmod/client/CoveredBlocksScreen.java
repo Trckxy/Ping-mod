@@ -43,7 +43,7 @@ public final class CoveredBlocksScreen extends Screen {
   VisibilityConfig.isSixFaceAvailable() ? "Checks all six neighboring faces before skipping a block." : "Six-face checks are disabled while Sodium is installed.",
   "Controls whether fully covered block entities are culled.",
   "Controls mob occlusion while keeping mobs visible in spectator mode.",
-  VisibilityConfig.isSixFaceAvailable() ? "Skips terrain sections outside the camera view or fully behind solid terrain. Experimental." : "Camera block culling is disabled while Sodium handles terrain rendering.",
+  VisibilityConfig.isSixFaceAvailable() ? "Skips terrain sections fully hidden from the camera by solid terrain. Experimental." : "Camera block culling is disabled while Sodium handles terrain rendering.",
   "Skips rendering supported distant particles while their simulation continues.",
   "Keeps Lithium’s AI optimizations enabled. The setting is saved to config/lithium.properties; restart Minecraft for the change to take effect.",
   "Automatically lowers render distance by 2 chunks at 85% heap use, then restores 1 chunk after three consecutive 10-second checks below 65%. Off by default. This does not increase the Java heap."

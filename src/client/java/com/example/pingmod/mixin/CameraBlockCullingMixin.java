@@ -37,10 +37,13 @@ abstract class CameraBlockCullingMixin {
     // shared visible list, compilation queue or block entity extraction.
     @ModifyExpressionValue(method = "extractSectionDrawGroups", require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"))
-    private ChunkSectionLayer[] pingmod$selectTerrain(ChunkSectionLayer[] layers, @Local RenderSection section) {
+    private ChunkSectionLayer[] pingmod$selectTerrain(ChunkSectionLayer[] layers,
+            @Local RenderSection section, @Local SectionMesh mesh) {
         if (!pingmod$active) return layers;
+        if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED) return PINGMOD_NO_LAYERS;
+        if (!(mesh instanceof CompiledSectionMesh)) return layers;
         try {
-            if (pingmod$culling.hidden(section.getBoundingBox(), levelRenderState.cameraRenderState)) {
+            if (pingmod$culling.hidden(section.getBoundingBox())) {
                 return PINGMOD_NO_LAYERS;
             }
         } catch (RuntimeException e) {
