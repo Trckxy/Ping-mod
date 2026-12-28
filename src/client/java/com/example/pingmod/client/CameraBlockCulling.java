@@ -56,10 +56,25 @@ public final class CameraBlockCulling {
         return count != 0;
     }
 
+    public static boolean isStandardMesh(SectionMesh mesh) {
+        return mesh != null && mesh.getClass() == CompiledSectionMesh.class;
+    }
+
+    // Both the projection and the padding assume a vanilla 16-block cube.
+    // Custom bounds can expose geometry outside that cube or leave gaps in it.
+    private static boolean standardBounds(AABB box) {
+        return Math.abs(box.maxX - box.minX - 16.0) < EDGE_EPSILON
+            && Math.abs(box.maxY - box.minY - 16.0) < EDGE_EPSILON
+            && Math.abs(box.maxZ - box.minZ - 16.0) < EDGE_EPSILON;
+    }
+
     public boolean hidden(AABB box) {
+        return count != 0 && insideShadow(box) && standardBounds(box);
+    }
+
+    private boolean insideShadow(AABB box) {
         // Vanilla already selected sections with a padded frustum. A second,
         // tighter frustum test can cut off terrain at the edge during view bob.
-        if (count == 0) return false;
         double dx = box.minX + HALF - x;
         double dy = box.minY + HALF - y;
         double dz = box.minZ + HALF - z;
@@ -153,8 +168,9 @@ public final class CameraBlockCulling {
             // camera view. A tangent has zero width and cannot hide a section.
             if (Math.max(Math.abs(u), Math.abs(v)) >= depth * MAX_SLOPE) continue;
             SectionMesh mesh = section.getSectionMesh();
-            if (!(mesh instanceof CompiledSectionMesh)
-                    || mesh.facesCanSeeEachother(direction, direction.getOpposite())) continue;
+            if (!isStandardMesh(mesh)
+                    || mesh.facesCanSeeEachother(direction, direction.getOpposite())
+                    || !standardBounds(box)) continue;
             var draw = mesh.getSectionDraw(ChunkSectionLayer.SOLID);
             if (draw == null || draw.indexCount() <= 0 || section.getVisibility(now, fadeDuration) != 1.0F) continue;
             int dir = direction.ordinal();

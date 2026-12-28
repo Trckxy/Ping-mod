@@ -60,8 +60,8 @@ public final class VisibilityConfig {
     public static void load(Minecraft client) {
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
         pendingSave = false;
-        Properties settings = read(configPath);
-        if (settings == null) settings = read(backupPath());
+        Properties settings = read(configPath, true);
+        if (settings == null) settings = read(backupPath(), false);
         if (settings == null) settings = new Properties();
         String legacy = settings.getProperty(LEGACY_KEY, "false");
         sixFaceBlockCheckEnabled = Boolean.parseBoolean(settings.getProperty(SIX_FACE_KEY, legacy));
@@ -73,22 +73,38 @@ public final class VisibilityConfig {
         applyRenderSettings(client);
     }
 
-    private static Properties read(Path source) {
+    private static Properties read(Path source, boolean recoverKeys) {
         if (Files.notExists(source)) return null;
         try (InputStream input = Files.newInputStream(source)) {
             Properties settings = new Properties();
             settings.load(input);
+            Properties backup = null;
             boolean recognized = false;
             for (String key : new String[]{LEGACY_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY, CAMERA_KEY, "leaf-culling"}) {
                 String value = settings.getProperty(key);
                 if (value == null) continue;
-                recognized = true;
                 value = value.trim();
-                if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
-                    throw new IllegalArgumentException("Invalid boolean for " + key);
+                if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+                    settings.setProperty(key, value);
+                    recognized = true;
+                    continue;
                 }
-                settings.setProperty(key, value);
+                // Only the primary load can recover individual toggles. Never
+                // promote a partially damaged file to the known-good backup.
+                if (!recoverKeys) throw new IllegalArgumentException("Invalid boolean for " + key);
+                PingMod.LOGGER.warn("Invalid value for {} in {}. Recovering this setting.", key, source);
+                if (backup == null) {
+                    backup = read(backupPath(), false);
+                    if (backup == null) backup = new Properties();
+                }
+                settings.remove(key);
+                String previous = backup.getProperty(key);
+                if (previous == null && (key.equals(SIX_FACE_KEY) || key.equals(BLOCK_ENTITY_KEY))) {
+                    previous = backup.getProperty(LEGACY_KEY);
+                }
+                if (previous != null) settings.setProperty(key, previous);
             }
+            if (!recognized && backup != null) return backup;
             if (!recognized) throw new IllegalArgumentException("No visibility settings found");
             return settings;
         } catch (IOException | IllegalArgumentException exception) {
@@ -180,7 +196,7 @@ public final class VisibilityConfig {
         properties.setProperty(CAMERA_KEY, Boolean.toString(cameraBlockCullingEnabled));
         properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
         // Back up only a valid file. A blocked backup must not block the primary save.
-        Properties previous = read(configPath);
+        Properties previous = read(configPath, false);
         if (previous != null) {
             try {
                 ConfigFiles.save(backupPath(), previous, "Ping Mod backup");

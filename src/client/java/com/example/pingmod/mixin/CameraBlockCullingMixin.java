@@ -31,7 +31,8 @@ abstract class CameraBlockCullingMixin {
     @Unique private final CameraBlockCulling pingmod$culling = new CameraBlockCulling();
     @Unique private boolean pingmod$active;
     @Unique private boolean pingmod$skipEmptyLayers;
-    @Unique private long pingmod$retryAt;
+    @Unique private static final long PINGMOD_RETRY_MS = 1000L;
+    @Unique private long pingmod$retryAt = Long.MIN_VALUE;
     @Unique private boolean pingmod$warned;
 
     // Vanilla has locked the dispatcher and captured both fade times here.
@@ -41,11 +42,12 @@ abstract class CameraBlockCullingMixin {
             @Local(ordinal = 0) long fadeDuration, @Local(ordinal = 1) long now) {
         pingmod$active = false;
         if (!VisibilityConfig.isCameraBlockCullingEnabled()) {
-            pingmod$retryAt = 0;
+            pingmod$retryAt = Long.MIN_VALUE;
             pingmod$warned = false;
             return sections;
         }
-        if (now < pingmod$retryAt) return sections;
+        // The clock may have a negative origin or reset between worlds.
+        if (now < pingmod$retryAt && pingmod$retryAt - now <= PINGMOD_RETRY_MS) return sections;
         try {
             if (pingmod$culling.begin(levelRenderState.cameraRenderState)) {
                 pingmod$culling.collect(sections, sectionRenderDispatcher, now, fadeDuration);
@@ -66,7 +68,7 @@ abstract class CameraBlockCullingMixin {
             @Local RenderSection section, @Local SectionMesh mesh) {
         if (!pingmod$active) return layers;
         if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED) return PINGMOD_NO_LAYERS;
-        if (!pingmod$culling.hasBarriers() || !(mesh instanceof CompiledSectionMesh)) return layers;
+        if (!pingmod$culling.hasBarriers() || !CameraBlockCulling.isStandardMesh(mesh)) return layers;
         try {
             if (pingmod$culling.hidden(section.getBoundingBox())) {
                 return PINGMOD_NO_LAYERS;
@@ -85,7 +87,7 @@ abstract class CameraBlockCullingMixin {
     private RenderSectionBufferSlice pingmod$lookupLayer(SectionRenderDispatcher dispatcher,
             SectionMesh mesh, ChunkSectionLayer layer, Operation<RenderSectionBufferSlice> original,
             @Local SectionMesh.SectionDraw draw) {
-        if (draw == null && pingmod$active && pingmod$skipEmptyLayers && mesh.getClass() == CompiledSectionMesh.class) {
+        if (draw == null && pingmod$active && pingmod$skipEmptyLayers && CameraBlockCulling.isStandardMesh(mesh)) {
             return null;
         }
         return original.call(dispatcher, mesh, layer);
@@ -94,7 +96,7 @@ abstract class CameraBlockCullingMixin {
     @Unique
     private void pingmod$disableCulling(RuntimeException error) {
         pingmod$active = false;
-        pingmod$retryAt = Util.getMillis() + 1000L;
+        pingmod$retryAt = Util.getMillis() + PINGMOD_RETRY_MS;
         if (!pingmod$warned) {
             pingmod$warned = true;
             PingMod.LOGGER.warn("Camera block culling failed. Using normal rendering and retrying in one second.", error);
