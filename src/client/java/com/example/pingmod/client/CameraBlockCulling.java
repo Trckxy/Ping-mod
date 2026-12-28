@@ -18,6 +18,7 @@ public final class CameraBlockCulling {
     private static final double HALF = 8.0;
     private static final double MARGIN = 1.0;
     private static final double TARGET = HALF + MARGIN;
+    private static final double MAX_SLOPE = (HALF - MARGIN) / HALF;
     private static final double EDGE_EPSILON = 1.0e-7;
     private static final double RANGE = 48.0;
 
@@ -49,6 +50,10 @@ public final class CameraBlockCulling {
         y = pos.y;
         z = pos.z;
         return Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z);
+    }
+
+    public boolean hasBarriers() {
+        return count != 0;
     }
 
     public boolean hidden(AABB box) {
@@ -128,8 +133,6 @@ public final class CameraBlockCulling {
             double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
             double depth = Math.max(ax, Math.max(ay, az));
             if (depth <= TARGET || depth > RANGE) continue;
-            SectionMesh mesh = section.getSectionMesh();
-            if (!(mesh instanceof CompiledSectionMesh)) continue;
 
             Direction direction;
             double u, v;
@@ -146,7 +149,12 @@ public final class CameraBlockCulling {
                 u = dx;
                 v = dy;
             }
-            if (mesh.facesCanSeeEachother(direction, direction.getOpposite())) continue;
+            // At a steeper angle the two inset faces cannot overlap in the
+            // camera view. A tangent has zero width and cannot hide a section.
+            if (Math.max(Math.abs(u), Math.abs(v)) >= depth * MAX_SLOPE) continue;
+            SectionMesh mesh = section.getSectionMesh();
+            if (!(mesh instanceof CompiledSectionMesh)
+                    || mesh.facesCanSeeEachother(direction, direction.getOpposite())) continue;
             var draw = mesh.getSectionDraw(ChunkSectionLayer.SOLID);
             if (draw == null || draw.indexCount() <= 0 || section.getVisibility(now, fadeDuration) != 1.0F) continue;
             int dir = direction.ordinal();

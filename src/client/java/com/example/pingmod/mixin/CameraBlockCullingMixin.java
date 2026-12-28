@@ -61,7 +61,7 @@ abstract class CameraBlockCullingMixin {
             @Local RenderSection section, @Local SectionMesh mesh) {
         if (!pingmod$active) return layers;
         if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED) return PINGMOD_NO_LAYERS;
-        if (!(mesh instanceof CompiledSectionMesh)) return layers;
+        if (!pingmod$culling.hasBarriers() || !(mesh instanceof CompiledSectionMesh)) return layers;
         try {
             if (pingmod$culling.hidden(section.getBoundingBox())) {
                 return PINGMOD_NO_LAYERS;
