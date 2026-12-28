@@ -78,6 +78,11 @@ public final class VisibilityConfig {
         try (InputStream input = Files.newInputStream(source)) {
             Properties settings = new Properties();
             settings.load(input);
+            // The combined toggle only belongs to files from before the split.
+            // Check before recovery so a broken modern value cannot revive it.
+            boolean hasSixFace = settings.containsKey(SIX_FACE_KEY);
+            boolean hasBlockEntity = settings.containsKey(BLOCK_ENTITY_KEY);
+            if (hasSixFace || hasBlockEntity) settings.remove(LEGACY_KEY);
             Properties backup = null;
             boolean recognized = false;
             for (String key : new String[]{LEGACY_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY, CAMERA_KEY, "leaf-culling"}) {
@@ -99,13 +104,15 @@ public final class VisibilityConfig {
                 }
                 settings.remove(key);
                 String previous = backup.getProperty(key);
-                if (previous == null && (key.equals(SIX_FACE_KEY) || key.equals(BLOCK_ENTITY_KEY))) {
-                    previous = backup.getProperty(LEGACY_KEY);
-                }
                 if (previous != null) settings.setProperty(key, previous);
             }
             if (!recognized && backup != null) return backup;
             if (!recognized) throw new IllegalArgumentException("No visibility settings found");
+            // A pre-split backup can restore the pair if both entries were damaged.
+            if (hasSixFace && hasBlockEntity && !settings.containsKey(SIX_FACE_KEY)
+                    && !settings.containsKey(BLOCK_ENTITY_KEY) && backup != null && backup.containsKey(LEGACY_KEY)) {
+                settings.setProperty(LEGACY_KEY, backup.getProperty(LEGACY_KEY));
+            }
             return settings;
         } catch (IOException | IllegalArgumentException exception) {
             PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", source, exception);

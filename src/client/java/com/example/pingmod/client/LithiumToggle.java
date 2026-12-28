@@ -58,9 +58,13 @@ public final class LithiumToggle {
         try (var input = Files.newInputStream(path)) {
             properties.load(input);
         }
-        String value = properties.getProperty(KEY, "true");
-        if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
-            throw new IllegalArgumentException("Invalid Lithium AI setting");
+        String value = properties.getProperty(KEY);
+        if (value != null) {
+            value = value.trim();
+            if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+                throw new IllegalArgumentException("Invalid Lithium AI setting");
+            }
+            properties.setProperty(KEY, value);
         }
         return properties;
     }

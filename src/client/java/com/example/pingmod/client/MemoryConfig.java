@@ -16,10 +16,13 @@ public final class MemoryConfig {
     private static int preferredRenderDistance = -1;
     private static int lastAppliedRenderDistance = -1;
     private static Path configPath;
+    private static boolean pendingSave;
+    private static long retryDeadline;
 
     private MemoryConfig() {}
 
     public static void load(Minecraft client) {
+        pendingSave = false;
         Path configDir = client.gameDirectory.toPath().resolve("config");
         configPath = configDir.resolve("pingmod-memory.properties");
         if (Files.exists(configPath)) {
@@ -131,14 +134,21 @@ public final class MemoryConfig {
         lowMemoryChecks = 0;
     }
 
+    public static void flushPendingSave(boolean force) {
+        if (pendingSave && (force || System.nanoTime() - retryDeadline >= 0)) save();
+    }
+
     private static void save() {
         if (configPath == null) return;
         try {
             Properties properties = new Properties();
             properties.setProperty("adaptive-render-distance", Boolean.toString(adaptiveRenderDistanceEnabled));
             ConfigFiles.save(configPath, properties, "Ping Mod memory settings");
+            pendingSave = false;
         } catch (IOException exception) {
-            PingMod.LOGGER.warn("Could not save Ping Mod memory settings.", exception);
+            pendingSave = true;
+            retryDeadline = System.nanoTime() + 5_000_000_000L;
+            PingMod.LOGGER.warn("Could not save Ping Mod memory settings. Retrying in five seconds.", exception);
         }
     }
 }

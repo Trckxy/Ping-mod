@@ -31,6 +31,12 @@ public class PingModClient implements ClientModInitializer {
         blockEntityCullingWasEnabled = false;
     }
 
+    private static void flushPendingSettings(boolean force) {
+        VisibilityConfig.flushPendingSave(force);
+        ParticleCullingConfig.flushPendingSave(force);
+        MemoryConfig.flushPendingSave(force);
+    }
+
     @Override
     public void onInitializeClient() {
         Minecraft client = Minecraft.getInstance();
@@ -52,13 +58,11 @@ public class PingModClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(instance -> {
             clearWorldCaches();
             MemoryConfig.restorePreferredRenderDistance(instance);
-            VisibilityConfig.flushPendingSave(true);
-            ParticleCullingConfig.flushPendingSave(true);
+            flushPendingSettings(true);
         });
         ClientTickEvents.END_CLIENT_TICK.register(clientInstance -> {
             VisibilityConfig.flushPendingRebuild(clientInstance, false);
-            VisibilityConfig.flushPendingSave(false);
-            ParticleCullingConfig.flushPendingSave(false);
+            flushPendingSettings(false);
             // Avoid maintaining visibility caches on every tick when their
             // optional render filters are disabled. Clear only on the transition
             // to OFF so the disabled path stays allocation- and scan-free.
@@ -84,8 +88,7 @@ public class PingModClient implements ClientModInitializer {
         ScreenEvents.AFTER_INIT.register((clientInstance, screen, scaledWidth, scaledHeight) -> {
             ScreenEvents.remove(screen).register(removed -> {
                 VisibilityConfig.flushPendingRebuild(clientInstance, true);
-                VisibilityConfig.flushPendingSave(true);
-                ParticleCullingConfig.flushPendingSave(true);
+                flushPendingSettings(true);
             });
             if (!(screen instanceof TitleScreen)) {
                 return;
