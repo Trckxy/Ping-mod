@@ -25,6 +25,7 @@ public final class CameraBlockCulling {
     // At depths <=16, <=32, <=48 the inset faces allow at most 2, 4, 6
     // centers per lateral axis. 2² + 4² + 6² = 56, so one long fits each direction.
     private static final int BINS = 32;
+    private static final int EDGE_FILTER_THRESHOLD = 16;
     private final Barrier[] barriers = new Barrier[6 * Long.SIZE];
     private final int[] sizes = new int[6];
     private final long[] slopesU = new long[6 * BINS];
@@ -66,9 +67,12 @@ public final class CameraBlockCulling {
         double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
         // A ray crossing both inset faces can move at most 14 blocks sideways
         // over 16 blocks of depth. Only its dominant direction can block it.
-        if (ax >= ay && ax >= az) return covered(dx > 0 ? Direction.EAST : Direction.WEST, ax, dy, dz);
-        if (ay >= az) return covered(dy > 0 ? Direction.UP : Direction.DOWN, ay, dz, dx);
-        return covered(dz > 0 ? Direction.SOUTH : Direction.NORTH, az, dx, dy);
+        if (ax >= az) {
+            if (ax >= ay) return covered(dx > 0 ? Direction.EAST : Direction.WEST, ax, dy, dz);
+        } else if (az > ay) {
+            return covered(dz > 0 ? Direction.SOUTH : Direction.NORTH, az, dx, dy);
+        }
+        return covered(dy > 0 ? Direction.UP : Direction.DOWN, ay, dz, dx);
     }
 
     private boolean covered(Direction direction, double depth, double u, double v) {
@@ -77,11 +81,20 @@ public final class CameraBlockCulling {
         if (size == 0) return false;
         int base = dir * Long.SIZE;
         if (size == 1) return barriers[base].covers(depth, u, v);
-        // Only the bins containing the target center can cover all its corners.
-        // This is a shortlist. Every match still needs the full geometry test.
+        // For sparse directions the center alone is cheaper. With many walls,
+        // require the same wall to span both edges of the padded middle slice
+        // on both axes. Only covers() can decide to hide the whole section.
         int offset = dir * BINS;
         double invDepth = 1.0 / depth;
-        long candidates = slopesU[offset + bin(u * invDepth)] & slopesV[offset + bin(v * invDepth)];
+        long candidates;
+        if (size < EDGE_FILTER_THRESHOLD) {
+            candidates = slopesU[offset + bin(u * invDepth)] & slopesV[offset + bin(v * invDepth)];
+        } else {
+            candidates = slopesU[offset + bin((u - TARGET) * invDepth)]
+                    & slopesU[offset + bin((u + TARGET) * invDepth)]
+                    & slopesV[offset + bin((v - TARGET) * invDepth)]
+                    & slopesV[offset + bin((v + TARGET) * invDepth)];
+        }
         while (candidates != 0) {
             if (barriers[base + Long.numberOfTrailingZeros(candidates)].covers(depth, u, v)) return true;
             candidates &= candidates - 1;
