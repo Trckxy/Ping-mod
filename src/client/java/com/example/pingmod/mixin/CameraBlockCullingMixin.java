@@ -5,32 +5,52 @@ import com.example.pingmod.client.CameraBlockCulling;
 import com.example.pingmod.client.VisibilityConfig;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LevelRenderer.class)
 abstract class CameraBlockCullingMixin {
     @Shadow @Final private LevelRenderState levelRenderState;
+    @Shadow private SectionRenderDispatcher sectionRenderDispatcher;
     @Unique private static final ChunkSectionLayer[] PINGMOD_NO_LAYERS = new ChunkSectionLayer[0];
     @Unique private final CameraBlockCulling pingmod$culling = new CameraBlockCulling();
     @Unique private boolean pingmod$active;
-    @Unique private boolean pingmod$failed;
+    @Unique private long pingmod$retryAt;
+    @Unique private boolean pingmod$warned;
 
-    @Inject(method = "extractSectionDrawGroups", at = @At("HEAD"), require = 0)
-    private void pingmod$beginTerrain(CallbackInfoReturnable<Integer> ci) {
-        pingmod$active = !pingmod$failed && VisibilityConfig.isCameraBlockCullingEnabled()
-            && pingmod$culling.begin(levelRenderState.cameraRenderState);
+    // Vanilla has locked the dispatcher and captured both fade times here.
+    @ModifyExpressionValue(method = "extractSectionDrawGroups", require = 0,
+        at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/LevelRenderer;visibleSections:Lit/unimi/dsi/fastutil/objects/ObjectArrayList;"))
+    private ObjectArrayList<RenderSection> pingmod$beginTerrain(ObjectArrayList<RenderSection> sections,
+            @Local(ordinal = 0) long fadeDuration, @Local(ordinal = 1) long now) {
+        pingmod$active = false;
+        if (!VisibilityConfig.isCameraBlockCullingEnabled()) {
+            pingmod$retryAt = 0;
+            pingmod$warned = false;
+            return sections;
+        }
+        if (now < pingmod$retryAt) return sections;
+        try {
+            if (pingmod$culling.begin(levelRenderState.cameraRenderState)) {
+                pingmod$culling.collect(sections, sectionRenderDispatcher, now, fadeDuration);
+                pingmod$active = true;
+            }
+        } catch (RuntimeException e) {
+            pingmod$disableCulling(e);
+        }
+        return sections;
     }
 
     // Filter only this pass's terrain layers. Never remove sections from the
@@ -52,25 +72,13 @@ abstract class CameraBlockCullingMixin {
         return layers;
     }
 
-    // Vanilla queries fade once, after finding a drawable buffer for the first layer.
-    @ModifyExpressionValue(method = "extractSectionDrawGroups", require = 0,
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;getVisibility(JJ)F"))
-    private float pingmod$rememberTerrain(float fade, @Local RenderSection section,
-            @Local SectionMesh mesh, @Local ChunkSectionLayer layer) {
-        if (pingmod$active && fade >= 1 && layer == ChunkSectionLayer.SOLID && mesh instanceof CompiledSectionMesh) {
-            try {
-                pingmod$culling.consider(section.getBoundingBox(), mesh);
-            } catch (RuntimeException e) {
-                pingmod$disableCulling(e);
-            }
-        }
-        return fade;
-    }
-
     @Unique
     private void pingmod$disableCulling(RuntimeException error) {
         pingmod$active = false;
-        pingmod$failed = true;
-        PingMod.LOGGER.warn("Camera block culling failed. Using normal terrain rendering.", error);
+        pingmod$retryAt = Util.getMillis() + 1000L;
+        if (!pingmod$warned) {
+            pingmod$warned = true;
+            PingMod.LOGGER.warn("Camera block culling failed. Using normal rendering and retrying in one second.", error);
+        }
     }
 }

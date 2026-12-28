@@ -1,8 +1,13 @@
 package com.example.pingmod.client;
 
 import java.util.Arrays;
+import java.util.List;
 
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
@@ -14,16 +19,24 @@ public final class CameraBlockCulling {
     private static final double MARGIN = 1.0;
     private static final double TARGET = HALF + MARGIN;
     private static final double EDGE_EPSILON = 1.0e-7;
-    private final Barrier[] barriers = {new Barrier(), new Barrier(), new Barrier(),
-            new Barrier(), new Barrier(), new Barrier()};
-    private final Barrier[] byDirection = new Barrier[6];
+    private static final double RANGE = 48.0;
+
+    // Along a signed axis, depths in (9, 48] fit at most three section planes.
+    // At depths <=16, <=32, <=48 the inset faces allow at most 2, 4, 6
+    // centers per lateral axis. 2² + 4² + 6² = 56, so one long fits each direction.
+    private static final int BINS = 32;
+    private final Barrier[] barriers = new Barrier[6 * Long.SIZE];
+    private final int[] sizes = new int[6];
+    private final long[] slopesU = new long[6 * BINS];
+    private final long[] slopesV = new long[6 * BINS];
+    private Barrier first;
     private Direction.Axis firstAxis;
     private int firstSign;
     private int count;
     private double x, y, z;
 
     public boolean begin(CameraRenderState camera) {
-        if (count != 0) Arrays.fill(byDirection, null);
+        if (count != 0) Arrays.fill(sizes, 0);
         count = 0;
         if (camera == null || !camera.initialized || !camera.smartCull || camera.isFrustumCaptured
                 || camera.isPanoramicMode || camera.cullFrustum == null || camera.pos == null) return false;
@@ -45,7 +58,6 @@ public final class CameraBlockCulling {
         double dy = box.minY + HALF - y;
         double dz = box.minZ + HALF - z;
         if (count == 1) {
-            Barrier first = barriers[0];
             if (firstAxis == Direction.Axis.X) return first.covers(firstSign * dx, dy, dz);
             if (firstAxis == Direction.Axis.Y) return first.covers(firstSign * dy, dz, dx);
             return first.covers(firstSign * dz, dx, dy);
@@ -60,46 +72,105 @@ public final class CameraBlockCulling {
     }
 
     private boolean covered(Direction direction, double depth, double u, double v) {
-        for (Barrier b = byDirection[direction.ordinal()]; b != null; b = b.next) {
-            if (b.covers(depth, u, v)) return true;
+        int dir = direction.ordinal();
+        int size = sizes[dir];
+        if (size == 0) return false;
+        int base = dir * Long.SIZE;
+        if (size == 1) return barriers[base].covers(depth, u, v);
+        // Only the bins containing the target center can cover all its corners.
+        // This is a shortlist. Every match still needs the full geometry test.
+        int offset = dir * BINS;
+        double invDepth = 1.0 / depth;
+        long candidates = slopesU[offset + bin(u * invDepth)] & slopesV[offset + bin(v * invDepth)];
+        while (candidates != 0) {
+            if (barriers[base + Long.numberOfTrailingZeros(candidates)].covers(depth, u, v)) return true;
+            candidates &= candidates - 1;
         }
         return false;
     }
 
-    // Only use nearby solid terrain that vanilla actually submitted this pass.
-    public void consider(AABB box, SectionMesh mesh) {
-        if (count == barriers.length) return;
-        double dx = box.minX + HALF - x;
-        double dy = box.minY + HALF - y;
-        double dz = box.minZ + HALF - z;
-        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
-        double depth = Math.max(ax, Math.max(ay, az));
-        if (depth <= TARGET || depth > 48) return;
-        if (depth == ax) {
-            add(mesh, dx > 0 ? Direction.EAST : Direction.WEST, ax, dy, dz);
-        } else if (depth == ay) {
-            add(mesh, dy > 0 ? Direction.UP : Direction.DOWN, ay, dz, dx);
-        } else {
-            add(mesh, dz > 0 ? Direction.SOUTH : Direction.NORTH, az, dx, dy);
+    private static int bin(double slope) {
+        return Math.clamp((int) ((slope + 1) * (BINS / 2)), 0, BINS - 1);
+    }
+
+    private void index(int offset, Barrier b, long bit) {
+        int end = offset + bin(b.maxU);
+        for (int i = offset + bin(b.minU); i <= end; i++) slopesU[i] |= bit;
+        end = offset + bin(b.maxV);
+        for (int i = offset + bin(b.minV); i <= end; i++) slopesV[i] |= bit;
+    }
+
+    // Called with the dispatcher locked, before vanilla iterates the same list.
+    // Do not sort it: transparent layers depend on the original draw order.
+    public void collect(List<RenderSection> sections, SectionRenderDispatcher dispatcher,
+                        long now, long fadeDuration) {
+        for (int i = 0, total = sections.size(); i < total; i++) {
+            RenderSection section = sections.get(i);
+            AABB box = section.getBoundingBox();
+            double dx = box.minX + HALF - x;
+            if (Math.abs(dx) > RANGE) continue;
+            double dz = box.minZ + HALF - z;
+            if (Math.abs(dz) > RANGE) continue;
+            double dy = box.minY + HALF - y;
+            double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+            double depth = Math.max(ax, Math.max(ay, az));
+            if (depth <= TARGET || depth > RANGE) continue;
+            SectionMesh mesh = section.getSectionMesh();
+            if (!(mesh instanceof CompiledSectionMesh)) continue;
+
+            Direction direction;
+            double u, v;
+            if (depth == ax) {
+                direction = dx > 0 ? Direction.EAST : Direction.WEST;
+                u = dy;
+                v = dz;
+            } else if (depth == ay) {
+                direction = dy > 0 ? Direction.UP : Direction.DOWN;
+                u = dz;
+                v = dx;
+            } else {
+                direction = dz > 0 ? Direction.SOUTH : Direction.NORTH;
+                u = dx;
+                v = dy;
+            }
+            if (mesh.facesCanSeeEachother(direction, direction.getOpposite())) continue;
+            var draw = mesh.getSectionDraw(ChunkSectionLayer.SOLID);
+            if (draw == null || draw.indexCount() <= 0 || section.getVisibility(now, fadeDuration) != 1.0F) continue;
+            int dir = direction.ordinal();
+            int size = sizes[dir];
+            if (size == Long.SIZE) continue;
+            int base = dir * Long.SIZE;
+            Barrier b = barriers[base + size];
+            if (b == null) barriers[base + size] = b = new Barrier();
+            if (!b.set(depth, u, v)) continue;
+
+            // A compiled mesh can still be waiting for its GPU buffers.
+            var slice = dispatcher.getRenderSectionSlice(mesh, ChunkSectionLayer.SOLID);
+            if (slice == null || slice.vertexBuffer() == null
+                    || (draw.hasCustomIndexBuffer() && slice.indexBuffer() == null)) continue;
+            register(direction, b);
         }
     }
 
-    private void add(SectionMesh mesh, Direction direction, double depth, double u, double v) {
-        if (mesh.facesCanSeeEachother(direction, direction.getOpposite())) return;
-        Barrier b = barriers[count];
-        if (!b.set(depth, u, v)) return;
-        if (count == 0) {
+    private void register(Direction direction, Barrier b) {
+        int dir = direction.ordinal();
+        int size = sizes[dir]++;
+        if (count++ == 0) {
+            first = b;
             firstAxis = direction.getAxis();
             firstSign = direction.getAxisDirection().getStep();
         }
-        int index = direction.ordinal();
-        b.next = byDirection[index];
-        byDirection[index] = b;
-        count++;
+        if (size == 0) return;
+        int offset = dir * BINS;
+        if (size == 1) {
+            Arrays.fill(slopesU, offset, offset + BINS, 0);
+            Arrays.fill(slopesV, offset, offset + BINS, 0);
+            index(offset, barriers[dir * Long.SIZE], 1L);
+        }
+        index(offset, b, 1L << size);
     }
 
     private static final class Barrier {
-        Barrier next;
         double minDepth, minU, maxU, minV, maxV;
         double padMinU, padMaxU, padMinV, padMaxV;
 
@@ -116,11 +187,11 @@ public final class CameraBlockCulling {
 
             // A target extends TARGET blocks along both depth and lateral axes.
             // Fold both extents into the plane offsets once per barrier.
-            minDepth = far + TARGET;
             padMinU = EDGE_EPSILON + TARGET * (1 + Math.abs(minU));
             padMaxU = EDGE_EPSILON + TARGET * (1 + Math.abs(maxU));
             padMinV = EDGE_EPSILON + TARGET * (1 + Math.abs(minV));
             padMaxV = EDGE_EPSILON + TARGET * (1 + Math.abs(maxV));
+            minDepth = far + TARGET;
             return true;
         }
 
