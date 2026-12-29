@@ -2,6 +2,8 @@ package com.example.pingmod.client;
 
 import java.util.Arrays;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
 import org.objenesis.ObjenesisStd;
 
@@ -28,6 +30,21 @@ class ClientRegressionTest {
             assertTrue(Arrays.stream(methods).anyMatch(m -> m.getName().contains("pingmod$" + handler)),
                     name + " missing " + handler);
         }
+    }
+
+    @Test
+    void refreshMatchesMinecraftNearbyDistance() {
+        for (var camera : new BlockPos[]{BlockPos.ZERO, new BlockPos(-8, 8, 24),
+                new BlockPos(29_999_921, -51, -29_999_949)}) {
+            var origin = SectionPos.of(camera);
+            for (int x = origin.x() - 3; x <= origin.x() + 3; x++)
+                for (int y = origin.y() - 3; y <= origin.y() + 3; y++)
+                    for (int z = origin.z() - 3; z <= origin.z() + 3; z++) {
+                        double distance = SectionPos.of(x, y, z).center().distSqr(camera);
+                        assertEquals(distance < 768.0, SectionRefresh.isNearby(camera, x, y, z));
+                    }
+        }
+        assertFalse(SectionRefresh.isNearby(new BlockPos(-8, -8, -8), 0, 0, 0));
     }
 
     @Test

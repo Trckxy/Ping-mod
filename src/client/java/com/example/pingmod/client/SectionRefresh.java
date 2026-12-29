@@ -4,6 +4,7 @@ import java.util.Iterator;
 import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.PrioritizeChunkUpdates;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 final class SectionRefresh {
     private static final int MAX_COLUMNS = 96;
     private static final int MAX_REBUILDS = 32;
+    private static final int MAX_NEARBY = 2;
     private static final long SCAN_NANOS = 500_000L;
     private static final Predicate<BlockState> LEAF = state -> state.getBlock() instanceof LeavesBlock;
     private static final Predicate<BlockState> SOLID = BlockState::isSolidRender;
@@ -43,6 +45,15 @@ final class SectionRefresh {
         columns = BlockPos.spiralAround(origin, view.getViewDistance(), Direction.EAST, Direction.SOUTH).iterator();
     }
 
+    // Match LevelRenderer.compileSections without constructing a SectionPos
+    // and a BlockPos for every dirty mark. The boundary is strictly exclusive.
+    static boolean isNearby(BlockPos camera, int x, int y, int z) {
+        double dx = (x << 4) + 8 - camera.getX();
+        double dy = (y << 4) + 8 - camera.getY();
+        double dz = (z << 4) + 8 - camera.getZ();
+        return dx * dx + dy * dy + dz * dz < 768.0;
+    }
+
     boolean advance(Minecraft client) {
         // A replacement view builds its own meshes using the current setting.
         if (client.level == null || client.levelRenderer.viewArea() != view) return true;
@@ -52,6 +63,11 @@ final class SectionRefresh {
         int bottom = client.level.getMinSectionY();
         long start = System.nanoTime();
         int remaining = MAX_REBUILDS;
+        // NEARBY can compile on the render thread. Only pace our own setting
+        // changes, never a player's block update or Minecraft's upload queue.
+        int nearbyLeft = MAX_NEARBY;
+        BlockPos camera = client.options.prioritizeChunkUpdates().get() == PrioritizeChunkUpdates.NEARBY
+            ? client.gameRenderer.mainCamera().blockPosition() : null;
         for (int i = 0; i < MAX_COLUMNS; i++) {
             if (nextSection == 0) {
                 if (!columns.hasNext()) return true;
@@ -74,7 +90,8 @@ final class SectionRefresh {
                     // settings affect the section emitting each leaf face.
                     if (section.hasOnlyAir() || !section.maybeHas(affected)) continue;
                     client.levelExtractor.setSectionDirty(x, bottom + index, z);
-                    if (--remaining == 0) {
+                    if (camera != null && isNearby(camera, x, bottom + index, z)) nearbyLeft--;
+                    if (--remaining == 0 || nearbyLeft == 0) {
                         nextSection = index + 1 < sections.length ? index + 1 : 0;
                         return false;
                     }
