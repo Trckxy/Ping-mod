@@ -29,7 +29,7 @@ public final class VisibilityConfig {
     private static volatile int appliedFlags;
     private static boolean rebuildPending;
     private static long rebuildDeadline;
-    private static LeafSectionRefresh leafRefresh;
+    private static SectionRefresh sectionRefresh;
     private static boolean sixFaceBlockCheckEnabled;
     private static volatile boolean blockEntityCullingEnabled = false;
     private static volatile boolean mobOcclusionEnabled = false;
@@ -179,8 +179,8 @@ public final class VisibilityConfig {
         rebuildDeadline = System.nanoTime() + REBUILD_DELAY_NANOS;
     }
 
-    public static void cancelLeafRefresh() {
-        leafRefresh = null;
+    public static void cancelSectionRefresh() {
+        sectionRefresh = null;
     }
 
     public static void flushPendingRebuild(Minecraft client, boolean force) {
@@ -192,12 +192,12 @@ public final class VisibilityConfig {
         }
         // Screen removal can fire multiple times per tick. Only the tick
         // callback spends the refresh budget.
-        if (!force && leafRefresh != null) {
+        if (!force && sectionRefresh != null) {
             try {
-                if (leafRefresh.advance(client)) leafRefresh = null;
+                if (sectionRefresh.advance(client)) sectionRefresh = null;
             } catch (RuntimeException exception) {
-                leafRefresh = null;
-                PingMod.LOGGER.warn("Could not refresh leaf sections. Rebuilding terrain.", exception);
+                sectionRefresh = null;
+                PingMod.LOGGER.warn("Could not refresh changed sections. Rebuilding terrain.", exception);
                 client.levelExtractor.allChanged();
             }
         }
@@ -209,19 +209,24 @@ public final class VisibilityConfig {
         int changed = flags ^ appliedFlags;
         if (changed == 0) return;
         appliedFlags = flags;
-        leafRefresh = null;
-        if (client.level == null) return;
+        if (client.level == null) {
+            sectionRefresh = null;
+            return;
+        }
 
-        // Sodium owns its terrain updates. Six-face changes affect non-leaf
-        // blocks too, so keep the normal full rebuild for both cases.
-        if (changed == LEAVES && !SODIUM) {
-            if (!client.options.cutoutLeaves().get()) return;
+        // Sodium owns its terrain updates. For vanilla, preserve the current
+        // view and spread only the affected mesh rebuilds across client ticks.
+        if (!SODIUM) {
+            boolean solids = (changed & SIX_FACE) != 0;
+            boolean leaves = (changed & LEAVES) != 0 && client.options.cutoutLeaves().get();
+            if (!solids && !leaves) return;
             var view = client.levelRenderer.viewArea();
             if (view != null && view.getCameraSectionPos() != null) {
-                leafRefresh = new LeafSectionRefresh(view);
+                sectionRefresh = new SectionRefresh(view, solids, leaves, sectionRefresh);
                 return;
             }
         }
+        sectionRefresh = null;
         client.levelExtractor.allChanged();
     }
 

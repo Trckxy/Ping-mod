@@ -25,7 +25,7 @@ public class PingModClient implements ClientModInitializer {
     private static boolean blockEntityCullingWasEnabled;
 
     private static void clearWorldCaches() {
-        VisibilityConfig.cancelLeafRefresh();
+        VisibilityConfig.cancelSectionRefresh();
         MobOcclusionCheck.clearCache();
         BlockEntityOcclusionCheck.clearCache();
         mobOcclusionWasEnabled = false;
