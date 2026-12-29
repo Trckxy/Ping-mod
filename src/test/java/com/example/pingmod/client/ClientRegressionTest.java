@@ -12,7 +12,7 @@ class ClientRegressionTest {
     // This catches invalid mixin signatures even for settings that start disabled.
     @Test
     void clientTargetsLoadWithCarbonHandlers() throws ReflectiveOperationException {
-        checkTarget("renderer.LevelRenderer", "beginTerrain", "selectTerrain", "lookupLayer");
+        checkTarget("renderer.LevelRenderer", "beginTerrain", "selectTerrain");
         checkTarget("renderer.extract.LevelExtractor", "hideOccludedMobs");
         checkTarget("renderer.blockentity.BlockEntityRenderDispatcher", "hideCoveredBlockEntities");
         checkTarget("particle.SingleQuadParticle", "cullDistantParticles");

@@ -68,6 +68,25 @@ public final class CameraBlockCulling {
         return mesh != null && mesh.getClass() == CompiledSectionMesh.class;
     }
 
+    // The standard mesh stores a draw only for layers it actually built.
+    // Filter before vanilla asks the GPU allocator for each layer's buffers.
+    // Read the current mesh each time so closing or replacing it needs no invalidation.
+    public static ChunkSectionLayer[] drawLayers(SectionMesh mesh) {
+        int mask = mesh.isEmpty(ChunkSectionLayer.SOLID) ? 0 : 1;
+        if (!mesh.isEmpty(ChunkSectionLayer.CUTOUT)) mask |= 2;
+        if (!mesh.isEmpty(ChunkSectionLayer.TRANSLUCENT)) mask |= 4;
+        return Layers.BY_MASK[mask];
+    }
+
+    private static final class Layers {
+        private static final ChunkSectionLayer S = ChunkSectionLayer.SOLID;
+        private static final ChunkSectionLayer C = ChunkSectionLayer.CUTOUT;
+        private static final ChunkSectionLayer T = ChunkSectionLayer.TRANSLUCENT;
+        private static final ChunkSectionLayer[][] BY_MASK = {
+            {}, {S}, {C}, {S, C}, {T}, {S, T}, {C, T}, {S, C, T}
+        };
+    }
+
     // Both the projection and the padding assume a vanilla 16-block cube.
     // Custom bounds can expose geometry outside that cube or leave gaps in it.
     private static boolean standardBounds(AABB box) {
