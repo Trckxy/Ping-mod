@@ -72,6 +72,42 @@ class LeafCullingTest {
     }
 
     @Test
+    void disablingAfterModelLookupRestoresFabricFaceChecks() throws ReflectiveOperationException {
+        Field flags = field(VisibilityConfig.class, "appliedFlags");
+        int saved = flags.getInt(null);
+        int leaves = field(VisibilityConfig.class, "LEAVES").getInt(null);
+        int six = field(VisibilityConfig.class, "SIX_FACE").getInt(null);
+        var probe = new FaceProbe();
+        var model = new TestModel(probe);
+        var state = Blocks.OAK_LEAVES.defaultBlockState();
+        var section = SectionPos.of(0, 0, 0);
+        var west = section.origin();
+        var current = west.east();
+        try {
+            flags.setInt(null, six | leaves);
+            var check = CoveredBlockCheck.acquire(section);
+            try {
+                assertFalse(check.isCovered(null, west, state));
+                assertSame(model, check.filterLeafModel(model, west, state));
+                assertFalse(check.isCovered(null, current, state));
+                var filtered = check.filterLeafModel(model, current, state);
+                assertNotSame(model, filtered);
+
+                // The client switched off culling while the worker held a prepared model.
+                flags.setInt(null, six);
+                filtered.emitQuads(null, null, current, state, null, face -> face == Direction.EAST);
+                assertEquals(1, probe.counts[Direction.WEST.ordinal()]);
+                assertEquals(0, probe.counts[Direction.EAST.ordinal()]);
+                assertEquals(1, probe.general);
+            } finally {
+                check.release();
+            }
+        } finally {
+            flags.setInt(null, saved);
+        }
+    }
+
+    @Test
     void compilerUsesOnlyKnownFacesWithFlatAndSmoothLighting() throws ReflectiveOperationException {
         Field flags = field(VisibilityConfig.class, "appliedFlags");
         int saved = flags.getInt(null);

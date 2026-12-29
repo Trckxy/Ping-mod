@@ -161,7 +161,15 @@ public final class VisibilityConfig {
         if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; scheduleSave(); }
     }
 
+    private static int renderFlags() {
+        return (isSixFaceBlockCheckEnabled() ? SIX_FACE : 0) | (leafCullingEnabled ? LEAVES : 0);
+    }
+
     private static void scheduleRebuild() {
+        if (renderFlags() == appliedFlags) {
+            rebuildPending = false;
+            return;
+        }
         Minecraft client = Minecraft.getInstance();
         if (client.level == null) {
             applyRenderSettings(client);
@@ -176,7 +184,10 @@ public final class VisibilityConfig {
     }
 
     public static void flushPendingRebuild(Minecraft client, boolean force) {
-        if (rebuildPending && (force || client.level == null || System.nanoTime() - rebuildDeadline >= 0)) {
+        if (rebuildPending) {
+            // Pause the old scan while the user is changing settings. If the
+            // final flags are unchanged, resume it at the same section.
+            if (!force && client.level != null && System.nanoTime() - rebuildDeadline < 0) return;
             applyRenderSettings(client);
         }
         // Screen removal can fire multiple times per tick. Only the tick
@@ -194,7 +205,7 @@ public final class VisibilityConfig {
 
     private static void applyRenderSettings(Minecraft client) {
         rebuildPending = false;
-        int flags = (isSixFaceBlockCheckEnabled() ? SIX_FACE : 0) | (leafCullingEnabled ? LEAVES : 0);
+        int flags = renderFlags();
         int changed = flags ^ appliedFlags;
         if (changed == 0) return;
         appliedFlags = flags;

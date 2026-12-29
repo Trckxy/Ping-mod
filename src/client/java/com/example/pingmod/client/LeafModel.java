@@ -43,7 +43,11 @@ final class LeafModel implements BlockStateModel, Predicate<Direction> {
 
     @Override
     public boolean test(Direction face) {
-        return (face != null && (hidden & (1 << face.ordinal())) != 0) || fallback.test(face);
+        // Settings can change after model lookup, even between face requests.
+        if (face != null && (hidden & (1 << face.ordinal())) != 0 && VisibilityConfig.shouldCullLeaves()) {
+            return true;
+        }
+        return fallback.test(face);
     }
 
     @Override public void collectParts(RandomSource random, List<BlockStateModelPart> parts) {

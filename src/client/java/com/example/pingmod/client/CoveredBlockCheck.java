@@ -27,6 +27,7 @@ public final class CoveredBlockCheck {
     private final byte[] solidRender = new byte[4096];
     private final BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
     private LeafModel leafModel;
+    private boolean filterLeaves;
     private int minX;
     private int minY;
     private int minZ;
@@ -41,6 +42,8 @@ public final class CoveredBlockCheck {
             SPARE.set(null);
             java.util.Arrays.fill(check.solidRender, UNKNOWN);
         }
+        // If disabled at the start, use Fabric's normal face checks throughout.
+        check.filterLeaves = VisibilityConfig.shouldCullLeaves();
         check.minX = section.minBlockX();
         check.minY = section.minBlockY();
         check.minZ = section.minBlockZ();
@@ -93,19 +96,19 @@ public final class CoveredBlockCheck {
     // Fabric routes section meshes through its own renderer. Pass proven
     // faces through its cull predicate and leave other model types alone.
     public BlockStateModel filterLeafModel(BlockStateModel model, BlockPos pos, BlockState state) {
-        if (!(model instanceof SingleVariant)) return model;
-        int hidden = knownHiddenLeafFaces(pos, state);
+        if (!filterLeaves) return model;
+        var block = state.getBlock();
+        if (!(block instanceof LeavesBlock) || !(model instanceof SingleVariant)) return model;
+        int hidden = knownHiddenLeafFaces(pos, block.getClass());
         if (hidden == 0) return model;
         if (leafModel == null) leafModel = new LeafModel();
         return leafModel.prepare(model, hidden);
     }
 
-    private int knownHiddenLeafFaces(BlockPos pos, BlockState state) {
+    private int knownHiddenLeafFaces(BlockPos pos, Class<?> type) {
         // Modded subclasses can override skipRendering.
-        Class<?> type = state.getBlock().getClass();
         if (type != LeavesBlock.class && type != TintedParticleLeavesBlock.class
                 && type != UntintedParticleLeavesBlock.class && type != MangroveLeavesBlock.class) return 0;
-        if (!VisibilityConfig.shouldCullLeaves()) return 0;
         int x = pos.getX() - minX;
         int y = pos.getY() - minY;
         int z = pos.getZ() - minZ;
