@@ -6,42 +6,40 @@ import com.example.pingmod.PingMod;
 import com.example.pingmod.client.BlockEntityOcclusionCheck;
 import com.example.pingmod.client.VisibilityConfig;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
-import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 
 @Mixin(BlockEntityRenderDispatcher.class)
 abstract class BlockEntityRenderMixin {
     private static final AtomicBoolean WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE = new AtomicBoolean();
 
-    @Inject(
+    // Extend the existing decision, before state allocation. Keep vanilla's
+    // distance rejection and avoid a cancellable callback per block entity.
+    @ModifyExpressionValue(
         method = "tryExtractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;createRenderState()Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;"),
-        cancellable = true
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;shouldRender(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/phys/Vec3;)Z")
     )
-    private void pingmod$hideCoveredBlockEntities(
+    private boolean pingmod$hideCoveredBlockEntities(
+        boolean visible,
         BlockEntity blockEntity,
         float tickProgress,
         ModelFeatureRenderer.CrumblingOverlay breakProgress,
-        boolean globallyRendered,
-        CallbackInfoReturnable<BlockEntityRenderState> cir
+        boolean globallyRendered
     ) {
-        if (globallyRendered || breakProgress != null || !VisibilityConfig.isBlockEntityCullingEnabled()) {
-            return;
+        if (!visible || globallyRendered || breakProgress != null || !VisibilityConfig.isBlockEntityCullingEnabled()) {
+            return visible;
         }
         try {
-            if (BlockEntityOcclusionCheck.isFullyOccluded(blockEntity)) {
-                cir.setReturnValue(null);
-            }
+            return !BlockEntityOcclusionCheck.isFullyOccluded(blockEntity);
         } catch (RuntimeException exception) {
             BlockEntityOcclusionCheck.pauseAfterFailure();
             if (WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Covered block-entity check failed; rendering block entities normally as a fallback.", exception);
             }
+            return true;
         }
     }
 }

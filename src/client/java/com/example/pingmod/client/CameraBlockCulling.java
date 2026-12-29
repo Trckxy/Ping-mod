@@ -125,7 +125,9 @@ public final class CameraBlockCulling {
     private boolean covered(Direction direction, double depth, double u, double v) {
         int dir = direction.ordinal();
         int size = sizes[dir];
-        if (size == 0) return false;
+        // A wall starts beyond TARGET and its far face is HALF farther.
+        // Even the nearest possible wall cannot hide a section this close.
+        if (size == 0 || depth <= TARGET + HALF + TARGET) return false;
         int base = dir * Long.SIZE;
         if (size == 1) return barriers[base].covers(depth, u, v);
         // For sparse directions the center alone is cheaper. With many walls,
@@ -278,10 +280,13 @@ public final class CameraBlockCulling {
             double near = depth - HALF;
             double far = depth + HALF;
             double radius = HALF - MARGIN;
-            minU = Math.max((u - radius) / near, (u - radius) / far);
-            maxU = Math.min((u + radius) / near, (u + radius) / far);
-            minV = Math.max((v - radius) / near, (v - radius) / far);
-            maxV = Math.min((v + radius) / near, (v + radius) / far);
+            // Both depths are positive. A positive lower edge is tightest
+            // at the near face, a negative one at the far face. Upper edges
+            // use the opposite choice. Divide once per edge.
+            minU = (u - radius) / (u > radius ? near : far);
+            maxU = (u + radius) / (u < -radius ? near : far);
+            minV = (v - radius) / (v > radius ? near : far);
+            maxV = (v + radius) / (v < -radius ? near : far);
             if (minU >= maxU || minV >= maxV) return false;
 
             // A target extends TARGET blocks along both depth and lateral axes.

@@ -133,6 +133,9 @@ class LeafCullingTest {
                 verifyMesh(region, Shape.FULL, smooth, 4096, 24576, 256);
                 flags.setInt(null, leaves | six);
                 verifyMesh(region, Shape.FULL, smooth, 4096, 13056, 256);
+                // A canopy crossing every section edge still uses the normal
+                // neighbor test at the border. The general quads must survive.
+                verifyMesh(region, Shape.SURROUNDED, smooth, 4096, 13056, 0);
                 verifyMesh(region, Shape.CHECKERBOARD, smooth, 2048, 12288, 2048);
                 verifyMesh(region, Shape.CUBE, smooth, 8, 36, 4);
                 // Stone is visible through leaves. A leaf marker must never
@@ -162,7 +165,7 @@ class LeafCullingTest {
         }
     }
 
-    private enum Shape { CUBE, FULL, CHECKERBOARD, STONE_AND_LEAVES }
+    private enum Shape { CUBE, FULL, SURROUNDED, CHECKERBOARD, STONE_AND_LEAVES }
 
     private static class TestRegion extends RenderSectionRegion {
         static final SectionPos ORIGIN = SectionPos.of(-32, -3, 15);
@@ -175,6 +178,7 @@ class LeafCullingTest {
             int x = p.getX() - ORIGIN.minBlockX();
             int y = p.getY() - ORIGIN.minBlockY();
             int z = p.getZ() - ORIGIN.minBlockZ();
+            if (shape == Shape.SURROUNDED) return Blocks.OAK_LEAVES.defaultBlockState();
             int size = shape == Shape.CUBE || shape == Shape.STONE_AND_LEAVES ? 2 : 16;
             if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size
                     || (shape == Shape.CHECKERBOARD && (x + y + z) % 2 != 0)) {
