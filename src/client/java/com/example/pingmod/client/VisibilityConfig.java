@@ -29,6 +29,7 @@ public final class VisibilityConfig {
     private static volatile int appliedFlags;
     private static boolean rebuildPending;
     private static long rebuildDeadline;
+    private static LeafSectionRefresh leafRefresh;
     private static boolean sixFaceBlockCheckEnabled;
     private static volatile boolean blockEntityCullingEnabled = false;
     private static volatile boolean mobOcclusionEnabled = false;
@@ -170,9 +171,24 @@ public final class VisibilityConfig {
         rebuildDeadline = System.nanoTime() + REBUILD_DELAY_NANOS;
     }
 
+    public static void cancelLeafRefresh() {
+        leafRefresh = null;
+    }
+
     public static void flushPendingRebuild(Minecraft client, boolean force) {
         if (rebuildPending && (force || client.level == null || System.nanoTime() - rebuildDeadline >= 0)) {
             applyRenderSettings(client);
+        }
+        // Screen removal can fire multiple times per tick. Only the tick
+        // callback spends the refresh budget.
+        if (!force && leafRefresh != null) {
+            try {
+                if (leafRefresh.advance(client)) leafRefresh = null;
+            } catch (RuntimeException exception) {
+                leafRefresh = null;
+                PingMod.LOGGER.warn("Could not refresh leaf sections. Rebuilding terrain.", exception);
+                client.levelExtractor.allChanged();
+            }
         }
     }
 
@@ -182,11 +198,19 @@ public final class VisibilityConfig {
         int changed = flags ^ appliedFlags;
         if (changed == 0) return;
         appliedFlags = flags;
+        leafRefresh = null;
         if (client.level == null) return;
 
-        // Opaque vanilla leaves already skip shared faces. Keep the preference
-        // for the next graphics change, but avoid rebuilding identical geometry.
-        if (changed == LEAVES && !SODIUM && !client.options.cutoutLeaves().get()) return;
+        // Sodium owns its terrain updates. Six-face changes affect non-leaf
+        // blocks too, so keep the normal full rebuild for both cases.
+        if (changed == LEAVES && !SODIUM) {
+            if (!client.options.cutoutLeaves().get()) return;
+            var view = client.levelRenderer.viewArea();
+            if (view != null && view.getCameraSectionPos() != null) {
+                leafRefresh = new LeafSectionRefresh(view);
+                return;
+            }
+        }
         client.levelExtractor.allChanged();
     }
 
