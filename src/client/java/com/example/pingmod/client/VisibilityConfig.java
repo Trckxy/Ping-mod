@@ -231,12 +231,6 @@ public final class VisibilityConfig {
 
     private static void save() {
         if (configPath == null) return;
-        Properties properties = new Properties();
-        properties.setProperty("leaf-culling", Boolean.toString(leafCullingEnabled));
-        properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
-        properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
-        properties.setProperty(CAMERA_KEY, Boolean.toString(cameraBlockCullingEnabled));
-        properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
         // Back up only a valid file. A blocked backup must not block the primary save.
         Properties previous = read(configPath, false);
         if (previous != null) {
@@ -246,6 +240,14 @@ public final class VisibilityConfig {
                 PingMod.LOGGER.warn("Could not back up Ping Mod settings.", exception);
             }
         }
+        // Both releases share this file. Keep keys owned by the other version.
+        Properties properties = previous != null ? previous : new Properties();
+        properties.remove(LEGACY_KEY);
+        properties.setProperty("leaf-culling", Boolean.toString(leafCullingEnabled));
+        properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
+        properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
+        properties.setProperty(CAMERA_KEY, Boolean.toString(cameraBlockCullingEnabled));
+        properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
         try {
             ConfigFiles.save(configPath, properties, "Ping Mod client settings");
             savedFlags = preferenceFlags();

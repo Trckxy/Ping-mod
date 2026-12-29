@@ -14,6 +14,7 @@ public final class BlockEntityOcclusionCheck {
     private static final int MAX_CACHE_ENTRIES_PER_TICK = 512;
     // Only the client thread owns these references. Other threads render normally.
     private static Level currentLevel;
+    private static int retryTicks;
     private static OcclusionCache cache;
 
     private BlockEntityOcclusionCheck() {
@@ -22,12 +23,21 @@ public final class BlockEntityOcclusionCheck {
     public static void clearCache() {
         currentLevel = null;
         cache = null;
+        retryTicks = 0;
+    }
+
+    public static void pauseAfterFailure() {
+        cache = null;
+        retryTicks = 20;
     }
 
     public static void updateContext(Level level) {
         if (currentLevel != level) {
             cache = null;
             currentLevel = level;
+            retryTicks = 0;
+        } else if (retryTicks > 0) {
+            retryTicks--;
         } else if (cache != null && !cache.visible.isEmpty()) {
             // Expire entries even when no block entities render in the next tick.
             cache.visible.clear();
@@ -36,7 +46,7 @@ public final class BlockEntityOcclusionCheck {
 
     public static boolean isFullyOccluded(BlockEntity blockEntity) {
         Minecraft client = Minecraft.getInstance();
-        if (!client.isSameThread() || client.player == null || client.player.isSpectator()) return false;
+        if (!client.isSameThread() || retryTicks > 0 || client.player == null || client.player.isSpectator()) return false;
         Level level = currentLevel;
         if (level == null || client.level != level || blockEntity.getLevel() != level || blockEntity.isRemoved()) return false;
 

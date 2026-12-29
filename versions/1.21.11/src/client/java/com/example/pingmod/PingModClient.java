@@ -17,6 +17,9 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 
 public final class PingModClient implements ClientModInitializer {
+    private boolean mobsActive;
+    private boolean blocksActive;
+
     @Override
     public void onInitializeClient() {
         Minecraft client = Minecraft.getInstance();
@@ -27,12 +30,15 @@ public final class PingModClient implements ClientModInitializer {
             boolean hasPlayer = clientInstance.player != null;
             boolean spectator = hasPlayer && clientInstance.player.isSpectator();
             VisibilityConfig.updateRenderContext(hasPlayer, spectator);
-            MobOcclusionCheck.updateContext(clientInstance);
-            BlockEntityOcclusionCheck.updateContext(clientInstance.level);
+            boolean mobs = VisibilityConfig.isMobOcclusionEnabled();
+            if (mobs) MobOcclusionCheck.updateContext(clientInstance);
+            else if (mobsActive) MobOcclusionCheck.clearCache();
+            mobsActive = mobs;
+            boolean blocks = hasPlayer && VisibilityConfig.isBlockEntityCullingEnabled();
+            if (blocks) BlockEntityOcclusionCheck.updateContext(clientInstance.level);
+            else if (blocksActive) BlockEntityOcclusionCheck.clearCache();
+            blocksActive = blocks;
             ParticleCullingConfig.updatePlayerPosition(clientInstance);
-            if (!hasPlayer) {
-                BlockEntityOcclusionCheck.clearCache();
-            }
         });
 
         ScreenEvents.AFTER_INIT.register((clientInstance, screen, scaledWidth, scaledHeight) -> {

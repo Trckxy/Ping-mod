@@ -25,7 +25,7 @@ abstract class BlockEntityRenderMixin {
         ModelFeatureRenderer.CrumblingOverlay breakProgress,
         CallbackInfoReturnable<BlockEntityRenderState> cir
     ) {
-        if (!VisibilityConfig.isBlockEntityCullingEnabled()) {
+        if (breakProgress != null || !VisibilityConfig.isBlockEntityCullingEnabled()) {
             return;
         }
 
@@ -34,6 +34,7 @@ abstract class BlockEntityRenderMixin {
                 cir.setReturnValue(null);
             }
         } catch (RuntimeException exception) {
+            BlockEntityOcclusionCheck.pauseAfterFailure();
             if (WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Covered block-entity check failed; rendering block entities normally as a fallback.", exception);
             }

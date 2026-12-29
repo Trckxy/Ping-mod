@@ -44,9 +44,8 @@ abstract class SectionCompilerMixin {
         SectionBufferBuilderPack builders,
         CallbackInfoReturnable<SectionCompiler.Results> cir
     ) {
-        if (VisibilityConfig.areCompileOptimizationsEnabled()) {
-            VisibilityConfig.endCompile();
-        }
+        // A setting may have changed since the worker entered compile.
+        VisibilityConfig.endCompile();
     }
 
     @Redirect(
@@ -59,7 +58,7 @@ abstract class SectionCompilerMixin {
     )
     private RenderShape pingmod$avoidCoveredModelCollection(BlockState state) {
         RenderShape renderShape = state.getRenderShape();
-        if (renderShape != RenderShape.MODEL) {
+        if (renderShape != RenderShape.MODEL || !VisibilityConfig.isSixFaceBlockCheckEnabled() || !state.isSolidRender()) {
             return renderShape;
         }
 

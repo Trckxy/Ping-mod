@@ -2,11 +2,8 @@ package com.example.pingmod.client;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Properties;
 
@@ -36,12 +33,14 @@ public final class VisibilityConfig {
     private static volatile boolean spectator;
     private static volatile boolean compileOptimizationsEnabled = true;
     private static Path configPath;
+    private static Properties savedSettings = new Properties();
 
     private VisibilityConfig() {
     }
 
     public static void load(Minecraft client) {
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
+        savedSettings = new Properties();
         if (read(configPath)) {
             return;
         }
@@ -53,7 +52,6 @@ public final class VisibilityConfig {
             sectionRenderCacheEnabled = sixFaceBlockCheckEnabled = blockEntityCullingEnabled = mobOcclusionEnabled = false;
         }
         updateCompileOptimizationFlag();
-        updateRenderFlag();
     }
 
     private static boolean read(Path path) {
@@ -64,13 +62,25 @@ public final class VisibilityConfig {
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(path)) {
             properties.load(input);
-            boolean legacy = Boolean.parseBoolean(properties.getProperty(ENABLED_KEY, "false"));
-            sectionRenderCacheEnabled = Boolean.parseBoolean(properties.getProperty(SECTION_CACHE_KEY, Boolean.toString(legacy)));
-            sixFaceBlockCheckEnabled = Boolean.parseBoolean(properties.getProperty(SIX_FACE_KEY, Boolean.toString(legacy)));
-            blockEntityCullingEnabled = Boolean.parseBoolean(properties.getProperty(BLOCK_ENTITY_KEY, Boolean.toString(legacy)));
-            mobOcclusionEnabled = Boolean.parseBoolean(properties.getProperty(MOB_KEY, Boolean.toString(legacy)));
+            boolean recognized = false;
+            for (String key : new String[]{ENABLED_KEY, SECTION_CACHE_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY}) {
+                String value = properties.getProperty(key);
+                if (value == null) continue;
+                value = value.trim();
+                if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+                    throw new IllegalArgumentException("Invalid boolean for " + key);
+                }
+                properties.setProperty(key, value);
+                recognized = true;
+            }
+            if (!recognized) return false;
+            savedSettings = properties;
+            String legacy = properties.getProperty(ENABLED_KEY, "false");
+            sectionRenderCacheEnabled = Boolean.parseBoolean(properties.getProperty(SECTION_CACHE_KEY, legacy));
+            sixFaceBlockCheckEnabled = Boolean.parseBoolean(properties.getProperty(SIX_FACE_KEY, legacy));
+            blockEntityCullingEnabled = Boolean.parseBoolean(properties.getProperty(BLOCK_ENTITY_KEY, legacy));
+            mobOcclusionEnabled = Boolean.parseBoolean(properties.getProperty(MOB_KEY, legacy));
             updateCompileOptimizationFlag();
-            updateRenderFlag();
             return true;
         } catch (IOException | IllegalArgumentException exception) {
             PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", path, exception);
@@ -100,14 +110,12 @@ public final class VisibilityConfig {
     public static void updateRenderContext(boolean hasPlayer, boolean isSpectator) {
         playerPresent = hasPlayer;
         spectator = isSpectator;
-        updateRenderFlag();
     }
 
     public static void setEnabled(boolean value) {
         if (sixFaceBlockCheckEnabled == value) return;
         sixFaceBlockCheckEnabled = value;
         updateCompileOptimizationFlag();
-        updateRenderFlag();
         Minecraft client = Minecraft.getInstance();
         if (client.levelRenderer != null) {
             client.levelRenderer.allChanged();
@@ -119,8 +127,6 @@ public final class VisibilityConfig {
     public static void setSixFaceBlockCheckEnabled(boolean value) { setEnabled(value); }
     public static void setBlockEntityCullingEnabled(boolean value) { if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; save(); } }
     public static void setMobOcclusionEnabled(boolean value) { if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; save(); } }
-
-    private static void updateRenderFlag() { }
 
     public static void beginCompile(RenderSectionRegion region, SectionPos sectionPos,
                                     boolean sectionCacheEnabled, boolean sixFaceEnabled) {
@@ -264,35 +270,26 @@ public final class VisibilityConfig {
             return;
         }
 
-        Path temporaryPath = configPath.resolveSibling(configPath.getFileName() + ".tmp");
-        Properties properties = new Properties();
+        // Keep the 26.3 settings when both versions use the same instance.
+        Properties properties = (Properties) savedSettings.clone();
+        properties.remove(ENABLED_KEY);
         properties.setProperty(SECTION_CACHE_KEY, Boolean.toString(sectionRenderCacheEnabled));
         properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
         properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
         properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
 
+        if (!savedSettings.isEmpty()) {
+            try {
+                ConfigFiles.save(backupPath(), savedSettings, "Ping Mod backup");
+            } catch (IOException exception) {
+                PingMod.LOGGER.warn("Could not back up Ping Mod settings.", exception);
+            }
+        }
         try {
-            Files.createDirectories(configPath.getParent());
-            if (Files.exists(configPath)) {
-                Files.copy(configPath, backupPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            try (OutputStream output = Files.newOutputStream(temporaryPath)) {
-                properties.store(output, "Ping Mod client settings");
-            }
-
-            try {
-                Files.move(temporaryPath, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporaryPath, configPath, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ConfigFiles.save(configPath, properties, "Ping Mod client settings");
+            savedSettings = properties;
         } catch (IOException exception) {
-            PingMod.LOGGER.warn("Could not save Ping Mod settings; the selection remains active for this session.", exception);
-            try {
-                Files.deleteIfExists(temporaryPath);
-            } catch (IOException ignored) {
-                // A leftover temporary file is safe and will be replaced on the next save.
-            }
+            PingMod.LOGGER.warn("Could not save Ping Mod settings. The selection remains active for this session.", exception);
         }
     }
 

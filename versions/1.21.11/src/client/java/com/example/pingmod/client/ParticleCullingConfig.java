@@ -2,13 +2,11 @@ package com.example.pingmod.client;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
+import com.example.pingmod.PingMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.world.phys.AABB;
@@ -21,22 +19,26 @@ public final class ParticleCullingConfig {
     private static volatile boolean enabled = false;
     private static volatile PlayerPosition playerPosition;
     private static Path configPath;
+    private static final Properties settings = new Properties();
 
     private ParticleCullingConfig() {
     }
 
     public static void load(Minecraft client) {
+        enabled = false;
+        playerPosition = null;
+        settings.clear();
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod-particles.properties");
         if (!Files.exists(configPath)) {
             return;
         }
 
-        Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(configPath)) {
-            properties.load(input);
-            enabled = Boolean.parseBoolean(properties.getProperty(ENABLED_KEY, "false"));
+            settings.load(input);
+            enabled = Boolean.parseBoolean(settings.getProperty(ENABLED_KEY, "false").trim());
         } catch (IOException | IllegalArgumentException exception) {
-            enabled = false;
+            settings.clear();
+            PingMod.LOGGER.warn("Could not load particle settings.", exception);
         }
     }
 
@@ -48,6 +50,7 @@ public final class ParticleCullingConfig {
         if (enabled == value) {
             return;
         }
+        playerPosition = null;
         enabled = value;
         save();
     }
@@ -89,26 +92,12 @@ public final class ParticleCullingConfig {
             return;
         }
 
-        Path temporaryPath = configPath.resolveSibling(configPath.getFileName() + ".tmp");
-        Properties properties = new Properties();
-        properties.setProperty(ENABLED_KEY, Boolean.toString(enabled));
-
+        // Preserve the particle distance configured in 26.3.
+        settings.setProperty(ENABLED_KEY, Boolean.toString(enabled));
         try {
-            Files.createDirectories(configPath.getParent());
-            try (OutputStream output = Files.newOutputStream(temporaryPath)) {
-                properties.store(output, "Ping Mod particle settings");
-            }
-            try {
-                Files.move(temporaryPath, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temporaryPath, configPath, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ConfigFiles.save(configPath, settings, "Ping Mod particle settings");
         } catch (IOException exception) {
-            try {
-                Files.deleteIfExists(temporaryPath);
-            } catch (IOException ignored) {
-                // A leftover temporary file is safe and is replaced on the next save.
-            }
+            PingMod.LOGGER.warn("Could not save particle settings.", exception);
         }
     }
 }

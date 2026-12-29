@@ -59,7 +59,16 @@ public final class CoveredBlocksScreen extends Screen {
   blockButton=header(b->blockOpen=!blockOpen); particleButton=header(b->particlesOpen=!particlesOpen); modsButton=header(b->modsOpen=!modsOpen);
   addRenderableWidget(blockButton);addRenderableWidget(particleButton);addRenderableWidget(modsButton);
   controls.clear();
-  for(int i=0;i<7;i++){final int n=i;Button b=Button.builder(Component.empty(),v->{selected=n;if(n<6){setValue(n,!getValue(n));v.setMessage(label(n));}else if(n==6){LithiumToggle.toggle();v.setMessage(lithiumLabel());}}).bounds(x+18,y+90,contentW,row).build();b.setAlpha(0);b.active=false;controls.add(b);addRenderableWidget(b);}
+  for(int i=0;i<8;i++){
+   final int n=i;
+   Button b=Button.builder(Component.empty(),v->{
+    selected=n;
+    if(n<6){setValue(n,!getValue(n));v.setMessage(label(n));}
+    else if(n==6){LithiumToggle.toggle();v.setMessage(lithiumLabel());}
+    else MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());
+   }).bounds(x+18,y+90,contentW,row).build();
+   b.setAlpha(0);b.active=false;controls.add(b);addRenderableWidget(b);
+  }
   doneButton=Button.builder(DONE_LABEL,b->Minecraft.getInstance().gui.setScreen(parent)).bounds(x+18,doneY,contentW,row).build();doneButton.setAlpha(0);addRenderableWidget(doneButton);
  }
  private Button header(Button.OnPress action){Button b=Button.builder(Component.empty(),action).bounds(x+18,y+45,contentW,row+7).build();b.setAlpha(0);return b;}
@@ -98,6 +107,10 @@ public final class CoveredBlocksScreen extends Screen {
   int[] yy=rowPositions; for(int i=0;i<5;i++)yy[i]=by+headH+gap+i*(row+gap); yy[5]=py+headH+gap;
   for(int i=0;i<6;i++){Button b=controls.get(i);int itemY=yy[i]-sy;position(b,bx,itemY,bw,row);float animation=i<5?blockAnim:particleAnim;b.active=((i!=1&&i!=4)||VisibilityConfig.isSixFaceAvailable())&&animation>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom);if(animation>.01f&&itemY+row>viewportTop&&itemY<viewportBottom){Component message=label(i);if(b.getMessage()!=message)b.setMessage(message);}}
   Button lithiumControl=controls.get(6);int lithiumY=myy-sy+headH+gap;position(lithiumControl,bx,lithiumY,bw,row);lithiumControl.active=modsAnim>.97f&&fullyVisible(lithiumY,row,viewportTop,viewportBottom);
+  Button adaptiveControl=controls.get(7);
+  int adaptiveY=lithiumY+row+gap;
+  position(adaptiveControl,bx,adaptiveY,bw,row);
+  adaptiveControl.active=modsAnim>.97f&&fullyVisible(adaptiveY,row,viewportTop,viewportBottom);
   position(doneButton,bx,doneY,bw,row);doneButton.active=true;
   rounded(g,x,y,w,h,0xD0181818);rounded(g,descX,y+12,descW,h-24,0xE0101010);
   super.extractRenderState(g,mx,my,pt);
@@ -108,12 +121,12 @@ public final class CoveredBlocksScreen extends Screen {
   drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
   for(int i=0;i<5;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
   drawSetting(g,bx,yy[5]-sy,bw,row,5,particleAnim,mx,my);
-  if(modsAnim>.01f&&lithiumY+row>viewportTop&&lithiumY<viewportBottom){rounded(g,bx,lithiumY,bw,row,alpha(0xFF303030,modsAnim));g.centeredText(font,lithiumLabel(),bx+bw/2,lithiumY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
+  if(modsAnim>.01f&&lithiumY+row>viewportTop&&lithiumY<viewportBottom){rounded(g,bx,lithiumY,bw,row,alpha(0xFF303030,modsAnim));Component message=lithiumLabel();if(lithiumControl.getMessage()!=message)lithiumControl.setMessage(message);g.centeredText(font,message,bx+bw/2,lithiumY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
   if(modsAnim>.01f){
-   int adaptiveY=lithiumY+row+gap;
    if(adaptiveY+row>viewportTop&&adaptiveY<viewportBottom){
    rounded(g,bx,adaptiveY,bw,row,alpha(0xFF303030,modsAnim));
    boolean adaptive=MemoryConfig.isAdaptiveRenderDistanceEnabled(); if(adaptiveLabel==null||adaptiveState!=adaptive){adaptiveState=adaptive;adaptiveLabel=Component.literal("Automatic Render Distance: "+(adaptive?"ON":"OFF"));}
+   if(adaptiveControl.getMessage()!=adaptiveLabel)adaptiveControl.setMessage(adaptiveLabel);
    g.centeredText(font,adaptiveLabel,bx+bw/2,adaptiveY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));
    }
    int heapY=adaptiveY+row+gap;
@@ -191,18 +204,17 @@ public final class CoveredBlocksScreen extends Screen {
     MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());selected=7;return true;
    }
   }
-  return super.mouseClicked(event,doubleClick);
+  // Left clicks were tested against the current scroll position above.
+  return false;
  }
  @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical){
   if(mx>=x&&mx<descX-8&&my>=y+38&&my<doneY-8&&maxScroll>0){
-   // Keep fractional wheel/trackpad movement instead of truncating every event.
-   // Small trackpad deltas otherwise become zero and make the menu feel stuck.
    double movement=-vertical*row*2.0+scrollRemainder;
-   int wholeMovement=(int)movement;
-   scrollRemainder=movement-wholeMovement;
-   int nextOffset=Math.max(0,Math.min(maxScroll,scrollOffset+wholeMovement));
-   if(nextOffset==0||nextOffset==maxScroll)scrollRemainder=0.0;
-   scrollOffset=nextOffset;
+   int pixels=(int)movement;
+   scrollOffset=Math.max(0,Math.min(maxScroll,scrollOffset+pixels));
+   // Discard only movement past a boundary. Small inward deltas must accumulate.
+   scrollRemainder=movement-pixels;
+   if((scrollOffset==0&&movement<0)||(scrollOffset==maxScroll&&movement>0))scrollRemainder=0;
    return true;
   }
   return super.mouseScrolled(mx,my,horizontal,vertical);

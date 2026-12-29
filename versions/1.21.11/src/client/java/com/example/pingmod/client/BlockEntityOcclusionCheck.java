@@ -1,64 +1,74 @@
 package com.example.pingmod.client;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.Set;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.Level;
 
 public final class BlockEntityOcclusionCheck {
     // This cache resets every tick; cap unusually dense single-tick scenes.
-    private static final int MAX_CACHE_ENTRIES_PER_TICK = 1024;
-    private static final ThreadLocal<BlockPos.MutableBlockPos> NEIGHBOR_POS =
-        ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
-    private static final ThreadLocal<OcclusionCache> OCCLUSION_CACHE =
-        ThreadLocal.withInitial(OcclusionCache::new);
-    private static volatile Level currentLevel;
-    private static volatile long currentGameTime;
+    private static final int MAX_CACHE_ENTRIES_PER_TICK = 512;
+    // Only the client thread owns these references. Other threads render normally.
+    private static Level currentLevel;
+    private static int retryTicks;
+    private static OcclusionCache cache;
 
     private BlockEntityOcclusionCheck() {
     }
 
-    /** Releases per-thread cache storage when a client world is unloaded. */
     public static void clearCache() {
-        OCCLUSION_CACHE.remove();
-        NEIGHBOR_POS.remove();
-        currentGameTime = 0L;
         currentLevel = null;
+        cache = null;
+        retryTicks = 0;
     }
 
-    /** Publishes the world tick once instead of querying it for every block entity. */
+    public static void pauseAfterFailure() {
+        cache = null;
+        retryTicks = 20;
+    }
+
     public static void updateContext(Level level) {
-        currentGameTime = level == null ? 0L : level.getGameTime();
-        currentLevel = level;
+        if (currentLevel != level) {
+            cache = null;
+            currentLevel = level;
+            retryTicks = 0;
+        } else if (retryTicks > 0) {
+            retryTicks--;
+        } else if (cache != null && !cache.visible.isEmpty()) {
+            // Expire entries even when no block entities render in the next tick.
+            cache.visible.clear();
+        }
     }
 
     public static boolean isFullyOccluded(BlockEntity blockEntity) {
-        Level level = blockEntity.getLevel();
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isSameThread() || retryTicks > 0 || client.player == null || client.player.isSpectator()) return false;
+        Level level = currentLevel;
+        if (level == null || client.level != level || blockEntity.getLevel() != level || blockEntity.isRemoved()) return false;
+
+        OcclusionCache active = cache;
+        if (active == null) {
+            active = new OcclusionCache();
+            cache = active;
+        }
+        // A neighbor can disappear between frames in the same tick. Only reuse
+        // visible results so an exposed block entity renders immediately.
+        if (active.visible.contains(blockEntity)) return false;
+
         BlockPos pos = blockEntity.getBlockPos();
-        if (level == null || pos == null) {
-            return false;
+        if (pos == null) return false;
+        if (checkFullyOccluded(level, pos, active.neighbor)) return true;
+        if (active.visible.size() < MAX_CACHE_ENTRIES_PER_TICK) {
+            active.visible.add(blockEntity);
         }
-
-        OcclusionCache cache = OCCLUSION_CACHE.get();
-        long gameTime = currentLevel == level ? currentGameTime : level.getGameTime();
-        cache.beginTick(level, gameTime);
-        Boolean cached = cache.results.get(blockEntity);
-        if (cached != null) {
-            return cached;
-        }
-
-        boolean fullyOccluded = checkFullyOccluded(level, pos);
-        // Keep the existing cache entries when full; clearing causes dense scenes to thrash.
-        if (cache.results.size() < MAX_CACHE_ENTRIES_PER_TICK) {
-            cache.results.put(blockEntity, fullyOccluded);
-        }
-        return fullyOccluded;
+        return false;
     }
 
-    private static boolean checkFullyOccluded(Level level, BlockPos pos) {
-        BlockPos.MutableBlockPos neighbor = NEIGHBOR_POS.get();
+    private static boolean checkFullyOccluded(Level level, BlockPos pos, BlockPos.MutableBlockPos neighbor) {
         neighbor.setWithOffset(pos, 0, 1, 0);
         if (!level.getBlockState(neighbor).isSolidRender()) {
             return false;
@@ -84,16 +94,7 @@ public final class BlockEntityOcclusionCheck {
     }
 
     private static final class OcclusionCache {
-        private final Map<BlockEntity, Boolean> results = new IdentityHashMap<>();
-        private Level level;
-        private long gameTime = Long.MIN_VALUE;
-
-        private void beginTick(Level level, long gameTime) {
-            if (this.level != level || this.gameTime != gameTime) {
-                this.results.clear();
-                this.level = level;
-                this.gameTime = gameTime;
-            }
-        }
+        private final BlockPos.MutableBlockPos neighbor = new BlockPos.MutableBlockPos();
+        private final Set<BlockEntity> visible = Collections.newSetFromMap(new IdentityHashMap<>());
     }
 }

@@ -13,6 +13,7 @@ public final class CoveredBlocksScreen extends Screen {
  private boolean blockOpen,particlesOpen,modsOpen;
  private float blockAnim,particleAnim,modsAnim;
  private int selected,scrollOffset,maxScroll;
+ private double scrollRemainder;
  private Button blockButton,particleButton,modsButton,doneButton;
  private final List<Button> controls=new ArrayList<>();
  public CoveredBlocksScreen(Screen parent){super(Component.translatable("options.pingmod.menuTitle"));this.parent=parent;}
@@ -41,9 +42,12 @@ public final class CoveredBlocksScreen extends Screen {
   int contentBottom=myy+headH+gap+(int)(2*(row+gap)*modsAnim), viewportBottom=doneY-12;
   maxScroll=Math.max(0,contentBottom-viewportBottom); scrollOffset=Math.max(0,Math.min(scrollOffset,maxScroll)); int sy=scrollOffset;
   position(blockButton,bx,by-sy,bw,headH);position(particleButton,bx,py-sy,bw,headH);position(modsButton,bx,myy-sy,bw,headH);
+  blockButton.active=inViewport(by-sy,headH);
+  particleButton.active=inViewport(py-sy,headH);
+  modsButton.active=inViewport(myy-sy,headH);
   int[] yy={by+headH+gap,by+headH+gap+row+gap,by+headH+gap+2*(row+gap),by+headH+gap+3*(row+gap),py+headH+gap};
-  for(int i=0;i<5;i++){Button b=controls.get(i);position(b,bx,yy[i]-sy,bw,row);b.setMessage(label(i));b.active=i<4?blockAnim>.97f:particleAnim>.97f;}
-  for(int i=0;i<2;i++){Button b=controls.get(5+i);position(b,bx,myy-sy+headH+gap+i*(row+gap),bw,row);b.active=modsAnim>.97f;}
+  for(int i=0;i<5;i++){Button b=controls.get(i);position(b,bx,yy[i]-sy,bw,row);b.setMessage(label(i));b.active=(i<4?blockAnim:particleAnim)>.97f&&inViewport(b.getY(),row);}
+  for(int i=0;i<2;i++){Button b=controls.get(5+i);position(b,bx,myy-sy+headH+gap+i*(row+gap),bw,row);b.active=modsAnim>.97f&&inViewport(b.getY(),row);}
   position(doneButton,bx,doneY,bw,row);
   rounded(g,x,y,w,h,0xD0181818);rounded(g,descX,y+12,descW,h-24,0xE0101010);
   super.render(g,mx,my,pt);
@@ -54,8 +58,11 @@ public final class CoveredBlocksScreen extends Screen {
   drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
   for(int i=0;i<4;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
   drawSetting(g,bx,yy[4]-sy,bw,row,4,particleAnim,mx,my);
-  String[] names={"Lithium Optimized: "+(LithiumToggle.isEnabled()?"ON":"OFF"),"Cloth Config"};
-  if(modsAnim>.01f)for(int i=0;i<names.length;i++){int itemY=myy-sy+headH+gap+(int)(i*(row+gap)*modsAnim);rounded(g,bx,itemY,bw,row,alpha(0xFF303030,modsAnim));g.drawCenteredString(font,Component.literal(names[i]),bx+bw/2,itemY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
+  if(modsAnim>.01f){
+  boolean enabled=LithiumToggle.isEnabled();
+  String[] names={LithiumToggle.hasError()?"Lithium settings error (retry)":"Lithium Optimized: "+(enabled?"ON":"OFF"),"Cloth Config"};
+  for(int i=0;i<names.length;i++){int itemY=myy-sy+headH+gap+(int)(i*(row+gap)*modsAnim);rounded(g,bx,itemY,bw,row,alpha(0xFF303030,modsAnim));g.drawCenteredString(font,Component.literal(names[i]),bx+bw/2,itemY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
+  }
   g.disableScissor(); drawScrollbar(g,sy);
   rounded(g,bx,doneY,bw,row,0xFF303030);g.drawCenteredString(font,Component.translatable("gui.done"),bx+bw/2,doneY+(row-8)/2,0xFFFFFFFF);
   g.drawCenteredString(font,Component.literal("DESCRIPTION"),descX+descW/2,y+34,0xFFFF6666);
@@ -64,9 +71,18 @@ public final class CoveredBlocksScreen extends Screen {
   for(net.minecraft.util.FormattedCharSequence line:font.split(Component.literal(d),descW-24)){g.drawCenteredString(font,line,descX+descW/2,ty,0xFFEAEAEA);ty+=font.lineHeight+4;}
  }
  @Override public boolean mouseScrolled(double mx,double my,double horizontal,double vertical){
-  if(mx>=x&&mx<=descX&&my>=y+38&&my<doneY-8&&maxScroll>0){scrollOffset=Math.max(0,Math.min(maxScroll,scrollOffset-(int)(vertical*row*2)));return true;}
+  if(mx>=x&&mx<descX-8&&my>=y+38&&my<doneY-8&&maxScroll>0){
+   double movement=-vertical*row*2.0+scrollRemainder;
+   int pixels=(int)movement;
+   scrollOffset=Math.max(0,Math.min(maxScroll,scrollOffset+pixels));
+   // Discard only movement past a boundary. Small inward deltas must accumulate.
+   scrollRemainder=movement-pixels;
+   if((scrollOffset==0&&movement<0)||(scrollOffset==maxScroll&&movement>0))scrollRemainder=0;
+   return true;
+  }
   return super.mouseScrolled(mx,my,horizontal,vertical);
  }
+ private boolean inViewport(int top,int size){return top>=y+38&&top+size<=doneY-8;}
  private void drawScrollbar(GuiGraphics g,int offset){
   int trackX=x+w-18,top=y+42,bottom=doneY-12,trackH=Math.max(1,bottom-top);
   rounded(g,trackX,top,6,trackH,0xFF050505);
