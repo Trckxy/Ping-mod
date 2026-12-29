@@ -56,22 +56,34 @@ public final class CoveredBlocksScreen extends Screen {
  }
  @Override protected void init(){
   layout();
-  blockButton=header(b->blockOpen=!blockOpen); particleButton=header(b->particlesOpen=!particlesOpen); modsButton=header(b->modsOpen=!modsOpen);
+  blockButton=header(BLOCK_HEADER,b->blockOpen=!blockOpen); particleButton=header(PARTICLE_HEADER,b->particlesOpen=!particlesOpen); modsButton=header(MODS_HEADER,b->modsOpen=!modsOpen);
   addRenderableWidget(blockButton);addRenderableWidget(particleButton);addRenderableWidget(modsButton);
   controls.clear();
   for(int i=0;i<8;i++){
    final int n=i;
-   Button b=Button.builder(Component.empty(),v->{
+   Button b=new MenuButton(x+18,y+90,contentW,row,Component.empty(),v->{
     selected=n;
     if(n<6){setValue(n,!getValue(n));v.setMessage(label(n));}
     else if(n==6){LithiumToggle.toggle();v.setMessage(lithiumLabel());}
     else MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());
-   }).bounds(x+18,y+90,contentW,row).build();
-   b.setAlpha(0);b.active=false;controls.add(b);addRenderableWidget(b);
+   });
+   b.active=false;controls.add(b);addRenderableWidget(b);
   }
-  doneButton=Button.builder(DONE_LABEL,b->Minecraft.getInstance().gui.setScreen(parent)).bounds(x+18,doneY,contentW,row).build();doneButton.setAlpha(0);addRenderableWidget(doneButton);
+  doneButton=new MenuButton(x+18,doneY,contentW,row,DONE_LABEL,b->Minecraft.getInstance().gui.setScreen(parent));addRenderableWidget(doneButton);
  }
- private Button header(Button.OnPress action){Button b=Button.builder(Component.empty(),action).bounds(x+18,y+45,contentW,row+7).build();b.setAlpha(0);return b;}
+ private Button header(Component title,Button.OnPress action){
+  return new MenuButton(x+18,y+45,contentW,row+7,title,action);
+ }
+
+ // Keep vanilla hover, focus, cursor and narration. The screen already
+ // draws the background and label, so don't submit a transparent copy.
+ private static final class MenuButton extends Button {
+  MenuButton(int x,int y,int width,int height,Component label,Button.OnPress action){
+   super(x,y,width,height,label,action,DEFAULT_NARRATION);
+  }
+  @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float pt){}
+ }
+
  @Override public void tick(){super.tick();refreshHeap=true;blockAnim=step(blockAnim,blockOpen);particleAnim=step(particleAnim,particlesOpen);modsAnim=step(modsAnim,modsOpen);}
  private static float step(float v,boolean open){float d=(open?1:0)-v;return Math.abs(d)<.018f?(open?1:0):v+d*.30f;}
  private boolean getValue(int i){return switch(i){case 0->VisibilityConfig.isLeafCullingEnabled();case 1->VisibilityConfig.isSixFaceBlockCheckEnabled();case 2->VisibilityConfig.isBlockEntityCullingEnabled();case 3->VisibilityConfig.isMobOcclusionEnabled();case 4->VisibilityConfig.isCameraBlockCullingEnabled();default->ParticleCullingConfig.isEnabled();};}
@@ -119,8 +131,8 @@ public final class CoveredBlocksScreen extends Screen {
   drawHeader(g,"BLOCK",bx,by-sy,bw,headH,blockAnim,mx,my);
   drawHeader(g,"PARTICLES",bx,py-sy,bw,headH,particleAnim,mx,my);
   drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
-  for(int i=0;i<5;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
-  drawSetting(g,bx,yy[5]-sy,bw,row,5,particleAnim,mx,my);
+  for(int i=0;i<5&&yy[i]+row<=py;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
+  if(yy[5]+row<=myy)drawSetting(g,bx,yy[5]-sy,bw,row,5,particleAnim,mx,my);
   if(modsAnim>.01f&&lithiumY+row>viewportTop&&lithiumY<viewportBottom){rounded(g,bx,lithiumY,bw,row,alpha(0xFF303030,modsAnim));Component message=lithiumLabel();if(lithiumControl.getMessage()!=message)lithiumControl.setMessage(message);g.centeredText(font,message,bx+bw/2,lithiumY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
   if(modsAnim>.01f){
    if(adaptiveY+row>viewportTop&&adaptiveY<viewportBottom){
@@ -250,13 +262,18 @@ public final class CoveredBlocksScreen extends Screen {
 
  private static void rounded(GuiGraphicsExtractor g,int x,int y,int w,int h,int c){
   int r=Math.max(0,Math.min(MAX_RADIUS,Math.min(w/2,h/2)));
+  if(w<=0||h<=0)return;
+  // Draw each pixel once, including on partially transparent panels.
+  if(h>2*r)g.fill(x,y+r,x+w,y+h-r,c);
   int[] insets=CORNER_INSETS[r];
-  g.fill(x+r,y,x+w-r,y+h,c);
-  g.fill(x,y+r,x+w,y+h-r,c);
-  for(int q=0;q<r;q++){
-   int inset=insets[q];
-   g.fill(x+inset,y+q,x+w-inset,y+q+1,c);
-   g.fill(x+inset,y+h-q-1,x+w-inset,y+h-q,c);
+  for(int q=0;q<r;){
+   int inset=insets[q],end=q+1;
+   while(end<r&&insets[end]==inset)end++;
+   if(w>2*inset){
+    g.fill(x+inset,y+q,x+w-inset,y+end,c);
+    g.fill(x+inset,y+h-end,x+w-inset,y+h-q,c);
+   }
+   q=end;
   }
  }
 }

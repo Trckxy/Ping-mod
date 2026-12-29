@@ -56,12 +56,12 @@ public final class CoveredBlocksScreen extends Screen {
   drawHeader(g,"BLOCK",bx,by-sy,bw,headH,blockAnim,mx,my);
   drawHeader(g,"PARTICLES",bx,py-sy,bw,headH,particleAnim,mx,my);
   drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
-  for(int i=0;i<4;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
-  drawSetting(g,bx,yy[4]-sy,bw,row,4,particleAnim,mx,my);
+  for(int i=0;i<4&&yy[i]+row<=py;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
+  if(yy[4]+row<=myy)drawSetting(g,bx,yy[4]-sy,bw,row,4,particleAnim,mx,my);
   if(modsAnim>.01f){
   boolean enabled=LithiumToggle.isEnabled();
   String[] names={LithiumToggle.hasError()?"Lithium settings error (retry)":"Lithium Optimized: "+(enabled?"ON":"OFF"),"Cloth Config"};
-  for(int i=0;i<names.length;i++){int itemY=myy-sy+headH+gap+(int)(i*(row+gap)*modsAnim);rounded(g,bx,itemY,bw,row,alpha(0xFF303030,modsAnim));g.drawCenteredString(font,Component.literal(names[i]),bx+bw/2,itemY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
+  for(int i=0;i<names.length;i++){int itemY=myy-sy+headH+gap+i*(row+gap);if(itemY+row<=y+38||itemY>=doneY-8)continue;rounded(g,bx,itemY,bw,row,alpha(0xFF303030,modsAnim));g.drawCenteredString(font,Component.literal(names[i]),bx+bw/2,itemY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
   }
   g.disableScissor(); drawScrollbar(g,sy);
   rounded(g,bx,doneY,bw,row,0xFF303030);g.drawCenteredString(font,Component.translatable("gui.done"),bx+bw/2,doneY+(row-8)/2,0xFFFFFFFF);
@@ -92,9 +92,39 @@ public final class CoveredBlocksScreen extends Screen {
  }
  private void position(Button b,int px,int py,int pw,int ph){b.setX(px);b.setY(py);b.setWidth(pw);b.setHeight(ph);}
  private void drawHeader(GuiGraphics g,String name,int px,int py,int pw,int ph,float a,int mx,int my){rounded(g,px,py,pw,ph,inside(mx,my,px,py,pw,ph)?0xFFFF5555:0xFFDA2929);g.drawCenteredString(font,Component.literal(name),px+pw/2,py+(ph-8)/2,0xFFFFFFFF);arrow(g,px+pw-20,py+ph/2,a);}
- private void drawSetting(GuiGraphics g,int px,int py,int pw,int ph,int i,float a,int mx,int my){if(a<=.01f)return;rounded(g,px,py,pw,ph,alpha(inside(mx,my,px,py,pw,ph)?0xFF494949:0xFF303030,a));g.drawCenteredString(font,label(i),px+pw/2,py+(ph-8)/2,alpha(0xFFFFFFFF,a));}
+ private void drawSetting(GuiGraphics g,int px,int py,int pw,int ph,int i,float a,int mx,int my){if(a<=.01f||py+ph<=y+38||py>=doneY-8)return;rounded(g,px,py,pw,ph,alpha(inside(mx,my,px,py,pw,ph)?0xFF494949:0xFF303030,a));g.drawCenteredString(font,label(i),px+pw/2,py+(ph-8)/2,alpha(0xFFFFFFFF,a));}
  private static int alpha(int c,float a){return (Math.max(0,Math.min(255,(int)(a*255)))<<24)|(c&0xffffff);}
  private static void arrow(GuiGraphics g,int cx,int cy,float a){int s=5;if(a<.5f){g.fill(cx-2,cy-s,cx,cy+s+1,0xffffffff);g.fill(cx,cy-s+2,cx+3,cy+s-1,0xffffffff);g.fill(cx+3,cy-s+4,cx+5,cy+s-3,0xffffffff);}else{g.fill(cx-s,cy-2,cx+s+1,cy,0xffffffff);g.fill(cx-s+2,cy,cx+s-1,cy+3,0xffffffff);g.fill(cx-s+4,cy+3,cx+s-3,cy+5,0xffffffff);}}
  private static boolean inside(double mx,double my,int x,int y,int w,int h){return mx>=x&&mx<x+w&&my>=y&&my<y+h;}
- private static void rounded(GuiGraphics g,int x,int y,int w,int h,int c){int r=Math.min(9,Math.min(w/2,h/2));g.fill(x+r,y,x+w-r,y+h,c);g.fill(x,y+r,x+w,y+h-r,c);for(int q=0;q<r;q++){double dy=r-q-.5;int inset=(int)Math.ceil(r-Math.sqrt(r*r-dy*dy));g.fill(x+inset,y+q,x+w-inset,y+q+1,c);g.fill(x+inset,y+h-q-1,x+w-inset,y+h-q,c);}}
+ private static final int MAX_RADIUS=9;
+ private static final int[][] CORNER_INSETS=buildCornerInsets();
+
+ private static int[][] buildCornerInsets(){
+  int[][] insets=new int[MAX_RADIUS+1][];
+  for(int r=0;r<=MAX_RADIUS;r++){
+   insets[r]=new int[r];
+   for(int q=0;q<r;q++){
+    double dy=r-q-.5;
+    insets[r][q]=(int)Math.ceil(r-Math.sqrt(r*r-dy*dy));
+   }
+  }
+  return insets;
+ }
+
+ private static void rounded(GuiGraphics g,int x,int y,int w,int h,int c){
+  int r=Math.max(0,Math.min(MAX_RADIUS,Math.min(w/2,h/2)));
+  if(w<=0||h<=0)return;
+  // Draw each pixel once, including on partially transparent panels.
+  if(h>2*r)g.fill(x,y+r,x+w,y+h-r,c);
+  int[] insets=CORNER_INSETS[r];
+  for(int q=0;q<r;){
+   int inset=insets[q],end=q+1;
+   while(end<r&&insets[end]==inset)end++;
+   if(w>2*inset){
+    g.fill(x+inset,y+q,x+w-inset,y+end,c);
+    g.fill(x+inset,y+h-end,x+w-inset,y+h-q,c);
+   }
+   q=end;
+  }
+ }
 }

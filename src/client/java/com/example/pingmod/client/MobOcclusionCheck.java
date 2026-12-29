@@ -94,8 +94,9 @@ public final class MobOcclusionCheck {
         if (OCCLUSION_CACHE.isEmpty()) return;
         long pruneInterval = OCCLUSION_CACHE.size() >= MAX_CACHE_ENTRIES ? 5 : CACHE_PRUNE_INTERVAL_TICKS;
         if (clientTick - lastPruneTick < pruneInterval) return;
-        OCCLUSION_CACHE.entrySet().removeIf(entry -> entry.getKey().isRemoved()
-            || clientTick - entry.getValue().lastAccessTick >= CACHE_ENTRY_MAX_IDLE_TICKS);
+        // IdentityHashMap's entry iterator creates one temporary entry per mob.
+        OCCLUSION_CACHE.keySet().removeIf(entity -> entity.isRemoved()
+            || clientTick - OCCLUSION_CACHE.get(entity).lastAccessTick >= CACHE_ENTRY_MAX_IDLE_TICKS);
         lastPruneTick = clientTick;
     }
 
@@ -106,12 +107,14 @@ public final class MobOcclusionCheck {
         if (!client.isSameThread()) return false;
         Level level = cachedLevel;
         if (level == null || client.level != level || mob.level() != level || mob.isRemoved()) return false;
-        // LevelExtractor keeps the player's mount visible even outside the frustum.
-        if (client.player == null || client.player.isSpectator() || mob.hasIndirectPassenger(client.player)) return false;
-        // An outline or leash can be visible even when the entire body is covered.
-        if (client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) return false;
-
         CachedResult cached = OCCLUSION_CACHE.get(entity);
+        // A visible cache hit cannot hide anything. Still observe bounds below so
+        // moving mobs restart the stationary timer before we raycast again.
+        if (cached == null || cached.hiddenFrom != null || clientTick >= cached.nextCheckTick) {
+            // Even a cached hidden result must respect mounts, outlines and leashes.
+            if (client.player == null || client.player.isSpectator() || mob.hasIndirectPassenger(client.player)
+                    || client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) return false;
+        }
         if (cached == null) {
             if (OCCLUSION_CACHE.size() >= MAX_CACHE_ENTRIES) return false;
             cached = new CachedResult();
