@@ -12,6 +12,7 @@ import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
+import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.core.BlockPos;
@@ -43,6 +44,24 @@ abstract class SectionCompilerMixin {
                 PingMod.LOGGER.warn("Could not initialize covered-block checks. Using normal rendering.", exception);
             }
         }
+    }
+
+    // Vanilla creates one model renderer per compile. No per-block thread
+    // lookup, and no shared state between nested section builds.
+    @ModifyExpressionValue(
+        method = "compile",
+        at = @At(value = "NEW", target = "net/minecraft/client/renderer/block/ModelBlockRenderer"),
+        require = 0
+    )
+    private ModelBlockRenderer pingmod$shareLeafCheck(ModelBlockRenderer renderer,
+            @Share("covered") LocalRef<CoveredBlockCheck> check) {
+        CoveredBlockCheck active = check.get();
+        if (active != null && VisibilityConfig.shouldCullLeaves()
+                && renderer instanceof CoveredBlockCheck.LeafRenderer leaves
+                && renderer.getClass() == ModelBlockRenderer.class) {
+            leaves.pingmod$bindLeafCheck(active);
+        }
+        return renderer;
     }
 
     // In 26.3 the BlockPos locals are minPos, maxPos, then the loop position.

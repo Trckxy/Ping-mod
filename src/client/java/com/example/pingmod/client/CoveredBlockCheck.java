@@ -2,13 +2,23 @@ package com.example.pingmod.client;
 
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.MangroveLeavesBlock;
+import net.minecraft.world.level.block.TintedParticleLeavesBlock;
+import net.minecraft.world.level.block.UntintedParticleLeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class CoveredBlockCheck {
     private static final byte UNKNOWN = 0;
-    private static final byte NON_SOLID = 1;
-    private static final byte SOLID = 2;
+    private static final byte SOLID = 1;
+    // Every value >= NON_SOLID is an opening for the solid-block check.
+    private static final byte NON_SOLID = 2;
+    private static final byte LEAF = 3;
+    private static final int WEST = 1 << Direction.WEST.ordinal();
+    private static final int DOWN = 1 << Direction.DOWN.ordinal();
+    private static final int NORTH = 1 << Direction.NORTH.ordinal();
 
     // Keep only idle scratch space on the worker, never a world or an active compile.
     private static final ThreadLocal<CoveredBlockCheck> SPARE = new ThreadLocal<>();
@@ -59,13 +69,13 @@ public final class CoveredBlockCheck {
         // on any of those sides rules out culling before we read the region.
         int westIndex = x == 0 ? -1 : index - 1;
         byte west = cached(westIndex);
-        if (west == NON_SOLID) return false;
+        if (west >= NON_SOLID) return false;
         int belowIndex = y == 0 ? -1 : index - 256;
         byte below = cached(belowIndex);
-        if (below == NON_SOLID) return false;
+        if (below >= NON_SOLID) return false;
         int northIndex = z == 0 ? -1 : index - 16;
         byte north = cached(northIndex);
-        if (north == NON_SOLID) return false;
+        if (north >= NON_SOLID) return false;
 
         // Keep the normal lookup order for unknowns, including section edges.
         return solid(region, currentPos, y == 15 ? -1 : index + 256, 0, 1, 0)
@@ -74,6 +84,33 @@ public final class CoveredBlockCheck {
             && solid(region, currentPos, z == 15 ? -1 : index + 16, 0, 0, 1)
             && (north == SOLID || readFromRegion(region, currentPos, northIndex, 0, 0, -1))
             && (below == SOLID || readFromRegion(region, currentPos, belowIndex, 0, -1, 0));
+    }
+
+    // Only the chunk compiler's own renderer shares this section's scratch.
+    public interface LeafRenderer {
+        void pingmod$bindLeafCheck(CoveredBlockCheck check);
+    }
+
+    public int knownHiddenLeafFaces(BlockPos pos, BlockState state) {
+        // Modded subclasses can override skipRendering.
+        Class<?> type = state.getBlock().getClass();
+        if (type != LeavesBlock.class && type != TintedParticleLeavesBlock.class
+                && type != UntintedParticleLeavesBlock.class && type != MangroveLeavesBlock.class) return 0;
+        if (!VisibilityConfig.shouldCullLeaves()) return 0;
+        int x = pos.getX() - minX;
+        int y = pos.getY() - minY;
+        int z = pos.getZ() - minZ;
+        if (((x | y | z) & ~15) != 0) return 0;
+        int index = (y << 8) | (z << 4) | x;
+        if (solidRender[index] != NON_SOLID) return 0;
+        solidRender[index] = LEAF;
+        // Only earlier models in the same section are known. Unknown and
+        // cross-section neighbors go through Minecraft's usual face test.
+        int mask = 0;
+        if (x > 0 && solidRender[index - 1] == LEAF) mask |= WEST;
+        if (y > 0 && solidRender[index - 256] == LEAF) mask |= DOWN;
+        if (z > 0 && solidRender[index - 16] == LEAF) mask |= NORTH;
+        return mask;
     }
 
     private byte cached(int index) {
