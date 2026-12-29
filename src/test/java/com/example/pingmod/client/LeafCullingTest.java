@@ -110,6 +110,7 @@ class LeafCullingTest {
         }
 
         @Override public boolean useAmbientOcclusion() { return true; }
+        @Override public int materialFlags() { return 0; }
         @Override public Material.Baked particleMaterial() { return null; }
     }
 }
