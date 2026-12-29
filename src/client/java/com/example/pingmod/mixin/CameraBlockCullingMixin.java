@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSectionBufferSlice;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,6 +31,7 @@ abstract class CameraBlockCullingMixin {
     @Unique private static final ChunkSectionLayer[] PINGMOD_NO_LAYERS = new ChunkSectionLayer[0];
     @Unique private final CameraBlockCulling pingmod$culling = new CameraBlockCulling();
     @Unique private boolean pingmod$active;
+    @Unique private boolean pingmod$collectDuringDraw;
     @Unique private boolean pingmod$skipEmptyLayers;
     @Unique private static final long PINGMOD_RETRY_MS = 1000L;
     @Unique private long pingmod$retryAt = Long.MIN_VALUE;
@@ -40,6 +42,7 @@ abstract class CameraBlockCullingMixin {
         at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/LevelRenderer;visibleSections:Lit/unimi/dsi/fastutil/objects/ObjectArrayList;"))
     private ObjectArrayList<RenderSection> pingmod$beginTerrain(ObjectArrayList<RenderSection> sections,
             @Local(ordinal = 0) long fadeDuration, @Local(ordinal = 1) long now) {
+        boolean wasOpen = pingmod$active && !pingmod$culling.hasBarriers();
         pingmod$active = false;
         if (!VisibilityConfig.isCameraBlockCullingEnabled()) {
             pingmod$retryAt = Long.MIN_VALUE;
@@ -49,8 +52,13 @@ abstract class CameraBlockCullingMixin {
         // The clock may have a negative origin or reset between worlds.
         if (now < pingmod$retryAt && pingmod$retryAt - now <= PINGMOD_RETRY_MS) return sections;
         try {
-            if (pingmod$culling.begin(levelRenderState.cameraRenderState)) {
-                pingmod$culling.collect(sections, sectionRenderDispatcher, now, fadeDuration);
+            if (pingmod$culling.begin(levelRenderState.cameraRenderState, now, fadeDuration)) {
+                // Reuse vanilla's loop after an open pass. Only the choice of
+                // traversal carries over. Every wall is tested again each pass.
+                pingmod$collectDuringDraw = wasOpen && pingmod$culling.prepareNearby(sections.size());
+                if (!pingmod$collectDuringDraw) {
+                    pingmod$culling.collect(sections, sectionRenderDispatcher);
+                }
                 pingmod$skipEmptyLayers = VisibilityConfig.areCompileOptimizationsEnabled();
                 pingmod$active = true;
             }
@@ -65,12 +73,17 @@ abstract class CameraBlockCullingMixin {
     @ModifyExpressionValue(method = "extractSectionDrawGroups", require = 0,
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"))
     private ChunkSectionLayer[] pingmod$selectTerrain(ChunkSectionLayer[] layers,
-            @Local RenderSection section, @Local SectionMesh mesh) {
+            @Local RenderSection section, @Local SectionMesh mesh, @Local BlockPos origin) {
         if (!pingmod$active) return layers;
         if (mesh == CompiledSectionMesh.EMPTY || mesh == CompiledSectionMesh.UNCOMPILED) return PINGMOD_NO_LAYERS;
-        if (!pingmod$culling.hasBarriers() || !CameraBlockCulling.isStandardMesh(mesh)) return layers;
+        if (!CameraBlockCulling.isStandardMesh(mesh)) return layers;
         try {
-            if (pingmod$culling.hidden(section.getBoundingBox())) {
+            // A newly discovered wall only affects later sections this pass.
+            // The next pass pre-scans all walls again, regardless of draw order.
+            if (pingmod$collectDuringDraw) {
+                pingmod$culling.collectNearby(section, mesh, origin, sectionRenderDispatcher);
+            }
+            if (pingmod$culling.hasBarriers() && pingmod$culling.hidden(section.getBoundingBox())) {
                 return PINGMOD_NO_LAYERS;
             }
         } catch (RuntimeException e) {

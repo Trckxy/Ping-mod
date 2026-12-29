@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher.RenderSection;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -20,7 +21,10 @@ public final class CameraBlockCulling {
     private static final double TARGET = HALF + MARGIN;
     private static final double MAX_SLOPE = (HALF - MARGIN) / HALF;
     private static final double EDGE_EPSILON = 1.0e-7;
-    private static final double RANGE = 48.0;
+    private static final int RANGE = 48;
+    private static final int SPAN = 2 * RANGE;
+    // At most seven standard section centers per axis fit in this search cube.
+    private static final int CENTERS_PER_AXIS = SPAN / 16 + 1;
 
     // Along a signed axis, depths in (9, 48] fit at most three section planes.
     // At depths <=16, <=32, <=48 the inset faces allow at most 2, 4, 6
@@ -36,8 +40,12 @@ public final class CameraBlockCulling {
     private int firstSign;
     private int count;
     private double x, y, z;
+    private long now, fadeDuration;
+    private int minX, minY, minZ;
 
-    public boolean begin(CameraRenderState camera) {
+    public boolean begin(CameraRenderState camera, long now, long fadeDuration) {
+        this.now = now;
+        this.fadeDuration = fadeDuration;
         if (count != 0) Arrays.fill(sizes, 0);
         count = 0;
         if (camera == null || !camera.initialized || !camera.smartCull || camera.isFrustumCaptured
@@ -135,8 +143,7 @@ public final class CameraBlockCulling {
 
     // Called with the dispatcher locked, before vanilla iterates the same list.
     // Do not sort it: transparent layers depend on the original draw order.
-    public void collect(List<RenderSection> sections, SectionRenderDispatcher dispatcher,
-                        long now, long fadeDuration) {
+    public void collect(List<RenderSection> sections, SectionRenderDispatcher dispatcher) {
         for (int i = 0, total = sections.size(); i < total; i++) {
             RenderSection section = sections.get(i);
             AABB box = section.getBoundingBox();
@@ -144,49 +151,85 @@ public final class CameraBlockCulling {
             if (Math.abs(dx) > RANGE) continue;
             double dz = box.minZ + HALF - z;
             if (Math.abs(dz) > RANGE) continue;
-            double dy = box.minY + HALF - y;
-            double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
-            double depth = Math.max(ax, Math.max(ay, az));
-            if (depth <= TARGET || depth > RANGE) continue;
-
-            Direction direction;
-            double u, v;
-            if (depth == ax) {
-                direction = dx > 0 ? Direction.EAST : Direction.WEST;
-                u = dy;
-                v = dz;
-            } else if (depth == ay) {
-                direction = dy > 0 ? Direction.UP : Direction.DOWN;
-                u = dz;
-                v = dx;
-            } else {
-                direction = dz > 0 ? Direction.SOUTH : Direction.NORTH;
-                u = dx;
-                v = dy;
-            }
-            // At a steeper angle the two inset faces cannot overlap in the
-            // camera view. A tangent has zero width and cannot hide a section.
-            if (Math.max(Math.abs(u), Math.abs(v)) >= depth * MAX_SLOPE) continue;
-            SectionMesh mesh = section.getSectionMesh();
-            if (!isStandardMesh(mesh)
-                    || mesh.facesCanSeeEachother(direction, direction.getOpposite())
-                    || !standardBounds(box)) continue;
-            var draw = mesh.getSectionDraw(ChunkSectionLayer.SOLID);
-            if (draw == null || draw.indexCount() <= 0 || section.getVisibility(now, fadeDuration) != 1.0F) continue;
-            int dir = direction.ordinal();
-            int size = sizes[dir];
-            if (size == Long.SIZE) continue;
-            int base = dir * Long.SIZE;
-            Barrier b = barriers[base + size];
-            if (b == null) barriers[base + size] = b = new Barrier();
-            if (!b.set(depth, u, v)) continue;
-
-            // A compiled mesh can still be waiting for its GPU buffers.
-            var slice = dispatcher.getRenderSectionSlice(mesh, ChunkSectionLayer.SOLID);
-            if (slice == null || slice.vertexBuffer() == null
-                    || (draw.hasCustomIndexBuffer() && slice.indexBuffer() == null)) continue;
-            register(direction, b);
+            consider(section, null, box, dx, box.minY + HALF - y, dz, dispatcher);
         }
+    }
+
+    public boolean prepareNearby(int sectionCount) {
+        if (sectionCount <= CENTERS_PER_AXIS * CENTERS_PER_AXIS * CENTERS_PER_AXIS) return false;
+        // Section origins are integer coordinates. Round outwards here and
+        // keep the exact distance test for the few candidates inside the cube.
+        minX = (int) Math.floor(x - HALF - RANGE);
+        minY = (int) Math.floor(y - HALF - RANGE);
+        minZ = (int) Math.floor(z - HALF - RANGE);
+        return true;
+    }
+
+    // Vanilla already read the origin and mesh. Defer the bounds lookup until
+    // the mesh actually blocks a direction, then verify the real bounds below.
+    public void collectNearby(RenderSection section, SectionMesh mesh, BlockPos origin,
+                              SectionRenderDispatcher dispatcher) {
+        // An unsigned comparison also rejects coordinates below the minimum.
+        int ox = origin.getX();
+        if (Integer.compareUnsigned(ox - minX, SPAN) > 0) return;
+        int oz = origin.getZ();
+        if (Integer.compareUnsigned(oz - minZ, SPAN) > 0) return;
+        int oy = origin.getY();
+        if (Integer.compareUnsigned(oy - minY, SPAN) > 0) return;
+        consider(section, mesh, null, ox + HALF - x, oy + HALF - y, oz + HALF - z, dispatcher);
+    }
+
+    private void consider(RenderSection section, SectionMesh currentMesh, AABB box,
+                          double dx, double dy, double dz, SectionRenderDispatcher dispatcher) {
+        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        double depth = Math.max(ax, Math.max(ay, az));
+        if (depth <= TARGET || depth > RANGE) return;
+
+        Direction direction;
+        double u, v;
+        if (depth == ax) {
+            direction = dx > 0 ? Direction.EAST : Direction.WEST;
+            u = dy;
+            v = dz;
+        } else if (depth == ay) {
+            direction = dy > 0 ? Direction.UP : Direction.DOWN;
+            u = dz;
+            v = dx;
+        } else {
+            direction = dz > 0 ? Direction.SOUTH : Direction.NORTH;
+            u = dx;
+            v = dy;
+        }
+        // At a steeper angle the two inset faces cannot overlap in the
+        // camera view. A tangent has zero width and cannot hide a section.
+        if (Math.max(Math.abs(u), Math.abs(v)) >= depth * MAX_SLOPE) return;
+        SectionMesh mesh = currentMesh != null ? currentMesh : section.getSectionMesh();
+        if (!isStandardMesh(mesh) || mesh.facesCanSeeEachother(direction, direction.getOpposite())) return;
+        if (box == null) {
+            box = section.getBoundingBox();
+            if (dx != box.minX + HALF - x || dy != box.minY + HALF - y || dz != box.minZ + HALF - z) return;
+        }
+        if (!standardBounds(box)) return;
+        checkWall(section, mesh, direction, depth, u, v, dispatcher);
+    }
+
+    private void checkWall(RenderSection section, SectionMesh mesh, Direction direction,
+                           double depth, double u, double v, SectionRenderDispatcher dispatcher) {
+        var draw = mesh.getSectionDraw(ChunkSectionLayer.SOLID);
+        if (draw == null || draw.indexCount() <= 0 || section.getVisibility(now, fadeDuration) != 1.0F) return;
+        int dir = direction.ordinal();
+        int size = sizes[dir];
+        if (size == Long.SIZE) return;
+        int base = dir * Long.SIZE;
+        Barrier b = barriers[base + size];
+        if (b == null) barriers[base + size] = b = new Barrier();
+        if (!b.set(depth, u, v)) return;
+
+        // A compiled mesh can still be waiting for its GPU buffers.
+        var slice = dispatcher.getRenderSectionSlice(mesh, ChunkSectionLayer.SOLID);
+        if (slice == null || slice.vertexBuffer() == null
+                || (draw.hasCustomIndexBuffer() && slice.indexBuffer() == null)) return;
+        register(direction, b);
     }
 
     private void register(Direction direction, Barrier b) {
