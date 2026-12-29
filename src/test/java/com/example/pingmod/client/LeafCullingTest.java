@@ -8,11 +8,8 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
-import net.minecraft.client.renderer.block.BlockAndTintGetter;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.block.state.BlockState;
-
 import net.minecraft.SharedConstants;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.block.dispatch.SingleVariant;
@@ -24,9 +21,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.objenesis.ObjenesisStd;
@@ -86,21 +85,23 @@ class LeafCullingTest {
             for (boolean smooth : new boolean[]{false, true}) {
                 for (int mode : new int[]{0, six, leaves, six | leaves, 0}) {
                     flags.setInt(null, mode);
-                    var probe = new FaceProbe();
-                    region.reads = 0;
-                    var models = new BlockStateModelSet(Map.of(), new TestModel(probe));
-                    var compiler = new SectionCompiler(smooth, true, models, null, null);
-                    compiler.compile(SectionPos.of(0, 0, 0), region, null, null);
-                    String context = "smooth=" + smooth + ", flags=" + mode;
-                    assertEquals(8, probe.general, context);
-                    // 4096 visits plus 48 neighbor checks. The combined path
-                    // can reuse 12 earlier neighbors, four along each axis.
-                    assertEquals(4096 + (mode == (six | leaves) ? 36 : 48), region.reads, context);
-                    for (Direction dir : Direction.values()) {
-                        int expected = (mode & leaves) != 0 ? 4 : 8;
-                        assertEquals(expected, probe.counts[dir.ordinal()], context + ", face=" + dir);
-                    }
+                    boolean combined = mode == (six | leaves);
+                    int exposed = (mode & leaves) != 0 ? 4 : 8;
+                    // A 2x2x2 cube shares four faces on each axis.
+                    verifyMesh(region, Shape.CUBE, smooth, 8, combined ? 36 : 48, exposed);
                 }
+
+                // Reuse the same worker. A solid canopy followed by isolated
+                // leaves would reveal stale face bits from the previous section.
+                flags.setInt(null, leaves);
+                verifyMesh(region, Shape.FULL, smooth, 4096, 24576, 256);
+                flags.setInt(null, leaves | six);
+                verifyMesh(region, Shape.FULL, smooth, 4096, 13056, 256);
+                verifyMesh(region, Shape.CHECKERBOARD, smooth, 2048, 12288, 2048);
+                verifyMesh(region, Shape.CUBE, smooth, 8, 36, 4);
+                // Stone is visible through leaves. A leaf marker must never
+                // count as solid when testing the next stone block.
+                verifyMesh(region, Shape.STONE_AND_LEAVES, smooth, 8, 48, 6);
             }
         } finally {
             flags.setInt(null, saved);
@@ -108,15 +109,43 @@ class LeafCullingTest {
         }
     }
 
+    private static void verifyMesh(TestRegion region, Shape shape, boolean smooth, int blocks,
+                                   int neighbors, int exposedPerSide) {
+        region.reads = 0;
+        region.shape = shape;
+        var probe = new FaceProbe();
+        var models = new BlockStateModelSet(Map.of(), new TestModel(probe));
+        var compiler = new SectionCompiler(smooth, true, models, null, null);
+        compiler.compile(TestRegion.ORIGIN, region, null, null);
+        String context = shape + ", smooth=" + smooth + ", leaves=" + VisibilityConfig.shouldCullLeaves()
+                + ", six=" + VisibilityConfig.areCompileOptimizationsEnabled();
+        assertEquals(blocks, probe.general, context);
+        assertEquals(4096 + neighbors, region.reads, context);
+        for (Direction dir : Direction.values()) {
+            assertEquals(exposedPerSide, probe.counts[dir.ordinal()], context + ", face=" + dir);
+        }
+    }
+
+    private enum Shape { CUBE, FULL, CHECKERBOARD, STONE_AND_LEAVES }
+
     private static class TestRegion extends RenderSectionRegion {
+        static final SectionPos ORIGIN = SectionPos.of(-32, -3, 15);
+        Shape shape;
         int reads;
         private TestRegion() { super(null, 0, 0, 0, null); }
 
         @Override public BlockState getBlockState(BlockPos p) {
             reads++;
-            if (p.getX() > 1 || p.getY() > 1 || p.getZ() > 1
-                    || p.getX() < 0 || p.getY() < 0 || p.getZ() < 0) return Blocks.AIR.defaultBlockState();
-            return (p.getX() == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_LEAVES).defaultBlockState();
+            int x = p.getX() - ORIGIN.minBlockX();
+            int y = p.getY() - ORIGIN.minBlockY();
+            int z = p.getZ() - ORIGIN.minBlockZ();
+            int size = shape == Shape.CUBE || shape == Shape.STONE_AND_LEAVES ? 2 : 16;
+            if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size
+                    || (shape == Shape.CHECKERBOARD && (x + y + z) % 2 != 0)) {
+                return Blocks.AIR.defaultBlockState();
+            }
+            if (shape == Shape.STONE_AND_LEAVES && (x + y + z) % 2 != 0) return Blocks.STONE.defaultBlockState();
+            return ((x & 1) == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_LEAVES).defaultBlockState();
         }
     }
 
