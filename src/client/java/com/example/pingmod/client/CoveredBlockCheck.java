@@ -1,5 +1,7 @@
 package com.example.pingmod.client;
 
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.SingleVariant;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,6 +26,7 @@ public final class CoveredBlockCheck {
     private static final ThreadLocal<CoveredBlockCheck> SPARE = new ThreadLocal<>();
     private final byte[] solidRender = new byte[4096];
     private final BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
+    private LeafModel leafModel;
     private int minX;
     private int minY;
     private int minZ;
@@ -45,6 +48,7 @@ public final class CoveredBlockCheck {
     }
 
     public void release() {
+        if (leafModel != null) leafModel.clear();
         SPARE.set(this);
     }
 
@@ -86,12 +90,17 @@ public final class CoveredBlockCheck {
             && (below == SOLID || readFromRegion(region, currentPos, belowIndex, 0, -1, 0));
     }
 
-    // Only the chunk compiler's own renderer shares this section's scratch.
-    public interface LeafRenderer {
-        void pingmod$bindLeafCheck(CoveredBlockCheck check);
+    // Fabric routes section meshes through its own renderer. Pass proven
+    // faces through its cull predicate and leave other model types alone.
+    public BlockStateModel filterLeafModel(BlockStateModel model, BlockPos pos, BlockState state) {
+        if (!(model instanceof SingleVariant)) return model;
+        int hidden = knownHiddenLeafFaces(pos, state);
+        if (hidden == 0) return model;
+        if (leafModel == null) leafModel = new LeafModel();
+        return leafModel.prepare(model, hidden);
     }
 
-    public int knownHiddenLeafFaces(BlockPos pos, BlockState state) {
+    private int knownHiddenLeafFaces(BlockPos pos, BlockState state) {
         // Modded subclasses can override skipRendering.
         Class<?> type = state.getBlock().getClass();
         if (type != LeavesBlock.class && type != TintedParticleLeavesBlock.class

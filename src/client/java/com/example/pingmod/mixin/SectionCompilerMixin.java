@@ -12,11 +12,12 @@ import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
-import net.minecraft.client.renderer.block.ModelBlockRenderer;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -46,22 +47,18 @@ abstract class SectionCompilerMixin {
         }
     }
 
-    // Vanilla creates one model renderer per compile. No per-block thread
-    // lookup, and no shared state between nested section builds.
     @ModifyExpressionValue(
         method = "compile",
-        at = @At(value = "NEW", target = "net/minecraft/client/renderer/block/ModelBlockRenderer"),
+        at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/block/BlockStateModelSet;get(Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/client/renderer/block/dispatch/BlockStateModel;"),
         require = 0
     )
-    private ModelBlockRenderer pingmod$shareLeafCheck(ModelBlockRenderer renderer,
+    private BlockStateModel pingmod$filterLeafFaces(BlockStateModel model,
+            @Local(ordinal = 2) BlockPos pos, @Local(ordinal = 0) BlockState state,
             @Share("covered") LocalRef<CoveredBlockCheck> check) {
         CoveredBlockCheck active = check.get();
-        if (active != null && VisibilityConfig.shouldCullLeaves()
-                && renderer instanceof CoveredBlockCheck.LeafRenderer leaves
-                && renderer.getClass() == ModelBlockRenderer.class) {
-            leaves.pingmod$bindLeafCheck(active);
-        }
-        return renderer;
+        if (active == null || !(state.getBlock() instanceof LeavesBlock)) return model;
+        return active.filterLeafModel(model, pos, state);
     }
 
     // In 26.3 the BlockPos locals are minPos, maxPos, then the loop position.

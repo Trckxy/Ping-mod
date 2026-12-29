@@ -3,6 +3,14 @@ package com.example.pingmod.client;
 import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
+
+import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
+import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.BlockState;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -21,16 +29,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockMakers;
+import org.objenesis.ObjenesisStd;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 class LeafCullingTest {
     @BeforeAll
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        // The JUnit launcher skips client entrypoints, including Indigo's.
+        Renderer.register(IndigoRenderer.INSTANCE);
     }
 
     // Set the worker snapshot directly so tests never touch player settings or saves.
@@ -69,32 +78,56 @@ class LeafCullingTest {
         int saved = flags.getInt(null);
         int leaves = field(VisibilityConfig.class, "LEAVES").getInt(null);
         int six = field(VisibilityConfig.class, "SIX_FACE").getInt(null);
-        var region = mock(RenderSectionRegion.class, withSettings().mockMaker(MockMakers.SUBCLASS));
-        when(region.getBlockState(any(BlockPos.class))).thenAnswer(call -> {
-            BlockPos p = call.getArgument(0);
-            if ((p.getX() | p.getY() | p.getZ()) >>> 1 != 0) return Blocks.AIR.defaultBlockState();
-            return (p.getX() == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_LEAVES).defaultBlockState();
-        });
+        // Only a state lookup is needed. Avoid constructing a ClientLevel and light engine.
+        var region = new ObjenesisStd().newInstance(TestRegion.class);
+        boolean cutout = field(LeavesBlock.class, "cutoutLeaves").getBoolean(null);
         try {
+            LeavesBlock.setCutoutLeaves(true);
             for (boolean smooth : new boolean[]{false, true}) {
                 for (int mode : new int[]{0, six, leaves, six | leaves, 0}) {
                     flags.setInt(null, mode);
                     var probe = new FaceProbe();
-                    var models = new BlockStateModelSet(Map.of(), new SingleVariant(probe));
+                    region.reads = 0;
+                    var models = new BlockStateModelSet(Map.of(), new TestModel(probe));
                     var compiler = new SectionCompiler(smooth, true, models, null, null);
                     compiler.compile(SectionPos.of(0, 0, 0), region, null, null);
                     String context = "smooth=" + smooth + ", flags=" + mode;
                     assertEquals(8, probe.general, context);
+                    // 4096 visits plus 48 neighbor checks. The combined path
+                    // can reuse 12 earlier neighbors, four along each axis.
+                    assertEquals(4096 + (mode == (six | leaves) ? 36 : 48), region.reads, context);
                     for (Direction dir : Direction.values()) {
-                        // A 2x2x2 cube has four shared faces along each axis.
-                        boolean earlier = dir == Direction.WEST || dir == Direction.DOWN || dir == Direction.NORTH;
-                        int expected = mode == (six | leaves) && earlier ? 4 : 8;
+                        int expected = (mode & leaves) != 0 ? 4 : 8;
                         assertEquals(expected, probe.counts[dir.ordinal()], context + ", face=" + dir);
                     }
                 }
             }
         } finally {
             flags.setInt(null, saved);
+            LeavesBlock.setCutoutLeaves(cutout);
+        }
+    }
+
+    private static class TestRegion extends RenderSectionRegion {
+        int reads;
+        private TestRegion() { super(null, 0, 0, 0, null); }
+
+        @Override public BlockState getBlockState(BlockPos p) {
+            reads++;
+            if (p.getX() > 1 || p.getY() > 1 || p.getZ() > 1
+                    || p.getX() < 0 || p.getY() < 0 || p.getZ() < 0) return Blocks.AIR.defaultBlockState();
+            return (p.getX() == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_LEAVES).defaultBlockState();
+        }
+    }
+
+    // Avoid SingleVariant's global Minecraft.options read in a headless test.
+    private static class TestModel extends SingleVariant {
+        private final FaceProbe probe;
+        TestModel(FaceProbe probe) { super(probe); this.probe = probe; }
+
+        @Override public void emitQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos,
+                BlockState state, RandomSource random, Predicate<Direction> cullTest) {
+            probe.emitQuads(emitter, cullTest);
         }
     }
 

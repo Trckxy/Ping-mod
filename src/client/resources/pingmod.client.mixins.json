@@ -7,7 +7,6 @@
     "SectionCompilerMixin",
     "CameraBlockCullingMixin",
     "LeavesCullMixin",
-    "LeafFaceMixin",
     "MobRenderMixin",
     "BlockEntityRenderMixin",
     "ParticleCullingMixin",
