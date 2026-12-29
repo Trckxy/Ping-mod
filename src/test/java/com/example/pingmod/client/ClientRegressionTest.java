@@ -15,7 +15,7 @@ class ClientRegressionTest {
         checkTarget("renderer.LevelRenderer", "beginTerrain", "selectTerrain");
         checkTarget("renderer.extract.LevelExtractor", "hideOccludedMobs");
         checkTarget("renderer.blockentity.BlockEntityRenderDispatcher", "hideCoveredBlockEntities");
-        checkTarget("particle.SingleQuadParticle", "cullDistantParticles");
+        checkTarget("particle.QuadParticleGroup", "drawParticle");
         checkTarget("Options$3", "savePreferredDistance");
         checkTarget("gui.screens.options.VideoSettingsScreen", "addPerformanceOptions");
         checkTarget("gui.screens.options.OptionsSubScreen", "getList");
