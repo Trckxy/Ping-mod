@@ -164,13 +164,7 @@ public final class VisibilityConfig {
         if (cache.active && cache.stateCacheEnabled && cache.region == region) {
             int index = cache.indexOrMinusOne(pos);
             if (index >= 0) {
-                if (cache.generations[index] == cache.generation) {
-                    return cache.states[index];
-                }
-                BlockState state = region.getBlockState(pos);
-                cache.states[index] = state;
-                cache.generations[index] = cache.generation;
-                return state;
+                return cache.stateAt(pos, index);
             }
         }
 
@@ -233,32 +227,15 @@ public final class VisibilityConfig {
         if (cache != null && cache.active && cache.stateCacheEnabled && cache.region == level) {
             int index = cache.indexOrMinusOne(pos);
             if (index >= 0) {
-                if (cache.solidGenerations[index] == cache.generation) {
-                    return cache.solidRender[index] != 0;
-                }
-                boolean solid = getNeighborState(level, pos, cache).isSolidRender();
-                cache.solidRender[index] = (byte) (solid ? 1 : 0);
-                cache.solidGenerations[index] = cache.generation;
+                byte flag = cache.flags[index];
+                if (flag == CompileCache.SOLID) return true;
+                if (flag == CompileCache.OPEN) return false;
+                boolean solid = cache.stateAt(pos, index).isSolidRender();
+                cache.flags[index] = solid ? CompileCache.SOLID : CompileCache.OPEN;
                 return solid;
             }
         }
         return level.getBlockState(pos).isSolidRender();
-    }
-
-    private static BlockState getNeighborState(BlockAndTintGetter level, BlockPos pos, CompileCache cache) {
-        if (cache != null && cache.active && cache.stateCacheEnabled && cache.region == level) {
-            int index = cache.indexOrMinusOne(pos);
-            if (index >= 0) {
-                if (cache.generations[index] == cache.generation) {
-                    return cache.states[index];
-                }
-                BlockState state = level.getBlockState(pos);
-                cache.states[index] = state;
-                cache.generations[index] = cache.generation;
-                return state;
-            }
-        }
-        return level.getBlockState(pos);
     }
 
     private static Path backupPath() {
@@ -294,15 +271,18 @@ public final class VisibilityConfig {
     }
 
     private static final class CompileCache {
-        private final BlockState[] states = new BlockState[4096];
-        private final int[] generations = new int[4096];
-        private final byte[] solidRender = new byte[4096];
-        private final int[] solidGenerations = new int[4096];
+        // One byte tells us both whether a state was fetched this compile
+        // and whether its solidity has already been tested.
+        private static final byte UNKNOWN = 0;
+        private static final byte FETCHED = 1;
+        private static final byte SOLID = 2;
+        private static final byte OPEN = 3;
+        private BlockState[] states;
+        private byte[] flags;
         private RenderSectionRegion region;
         private int minX;
         private int minY;
         private int minZ;
-        private int generation;
         private boolean active;
         private boolean stateCacheEnabled;
         private boolean sixFaceEnabled;
@@ -327,11 +307,20 @@ public final class VisibilityConfig {
             minX = origin.getX();
             minY = origin.getY();
             minZ = origin.getZ();
-            if (++generation == 0) {
-                Arrays.fill(generations, 0);
-                Arrays.fill(solidGenerations, 0);
-                generation = 1;
+            if (flags == null) {
+                states = new BlockState[4096];
+                flags = new byte[4096];
+            } else {
+                Arrays.fill(flags, UNKNOWN);
             }
+        }
+
+        private BlockState stateAt(BlockPos pos, int index) {
+            if (flags[index] == UNKNOWN) {
+                states[index] = region.getBlockState(pos);
+                flags[index] = FETCHED;
+            }
+            return states[index];
         }
 
         private void end() {
@@ -347,7 +336,7 @@ public final class VisibilityConfig {
             int x = pos.getX() - minX;
             int y = pos.getY() - minY;
             int z = pos.getZ() - minZ;
-            if ((x | y | z) < 0 || x >= 16 || y >= 16 || z >= 16) {
+            if (((x | y | z) & ~15) != 0) {
                 return -1;
             }
             return (y << 8) | (z << 4) | x;
