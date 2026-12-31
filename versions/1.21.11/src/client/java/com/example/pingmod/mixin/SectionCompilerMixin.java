@@ -4,6 +4,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.example.pingmod.PingMod;
 import com.example.pingmod.client.VisibilityConfig;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
@@ -14,38 +16,25 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SectionCompiler.class)
 abstract class SectionCompilerMixin {
     private static final AtomicBoolean WARNED_ABOUT_VISIBILITY_FAILURE = new AtomicBoolean();
 
-    @Inject(method = "compile", at = @At("HEAD"))
-    private void pingmod$beginCompile(
-        SectionPos sectionPos,
-        RenderSectionRegion region,
-        VertexSorting vertexSorting,
-        SectionBufferBuilderPack builders,
-        CallbackInfoReturnable<SectionCompiler.Results> cir
+    @WrapMethod(method = "compile")
+    private SectionCompiler.Results pingmod$compile(
+        SectionPos sectionPos, RenderSectionRegion region, VertexSorting vertexSorting,
+        SectionBufferBuilderPack builders, Operation<SectionCompiler.Results> original
     ) {
-        if (VisibilityConfig.areCompileOptimizationsEnabled()) {
+        // Use one snapshot for the whole section, including recursive compiles.
+        try {
             VisibilityConfig.beginCompile(region, sectionPos,
                 VisibilityConfig.isSectionRenderCacheEnabled(), VisibilityConfig.isSixFaceBlockCheckEnabled());
+            return original.call(sectionPos, region, vertexSorting, builders);
+        } finally {
+            VisibilityConfig.endCompile();
         }
-    }
-
-    @Inject(method = "compile", at = @At("RETURN"))
-    private void pingmod$endCompile(
-        SectionPos sectionPos,
-        RenderSectionRegion region,
-        VertexSorting vertexSorting,
-        SectionBufferBuilderPack builders,
-        CallbackInfoReturnable<SectionCompiler.Results> cir
-    ) {
-        // A setting may have changed since the worker entered compile.
-        VisibilityConfig.endCompile();
     }
 
     @Redirect(
@@ -58,7 +47,7 @@ abstract class SectionCompilerMixin {
     )
     private RenderShape pingmod$avoidCoveredModelCollection(BlockState state) {
         RenderShape renderShape = state.getRenderShape();
-        if (renderShape != RenderShape.MODEL || !VisibilityConfig.isSixFaceBlockCheckEnabled() || !state.isSolidRender()) {
+        if (renderShape != RenderShape.MODEL || !state.isSolidRender()) {
             return renderShape;
         }
 
@@ -82,11 +71,6 @@ abstract class SectionCompilerMixin {
         )
     )
     private BlockState pingmod$reusePrefetchedBlockState(RenderSectionRegion region, BlockPos pos) {
-        // Avoid a ThreadLocal lookup for every block when both optional
-        // compile-time optimizations are disabled.
-        if (!VisibilityConfig.areCompileOptimizationsEnabled()) {
-            return region.getBlockState(pos);
-        }
         return VisibilityConfig.getCompileBlockState(region, pos);
     }
 

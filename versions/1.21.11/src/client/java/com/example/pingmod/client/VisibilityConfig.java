@@ -89,13 +89,16 @@ public final class VisibilityConfig {
     public static void beginCompile(RenderSectionRegion region, SectionPos sectionPos,
                                     boolean sectionCacheEnabled, boolean sixFaceEnabled) {
         CompileCache cache = COMPILE_CACHE.get();
-        if (!sectionCacheEnabled && !sixFaceEnabled) {
-            if (cache != null) {
-                cache.end();
-            }
+        if (cache != null && (cache.active || cache.parent != null)) {
+            // A renderer can compile another section on the same worker.
+            // Even a disabled inner call must not see the outer position.
+            CompileCache nested = new CompileCache();
+            nested.parent = cache;
+            cache = nested;
+            COMPILE_CACHE.set(cache);
+        } else if (!sectionCacheEnabled && !sixFaceEnabled) {
             return;
-        }
-        if (cache == null) {
+        } else if (cache == null) {
             cache = new CompileCache();
             COMPILE_CACHE.set(cache);
         }
@@ -104,22 +107,25 @@ public final class VisibilityConfig {
 
     public static void endCompile() {
         CompileCache cache = COMPILE_CACHE.get();
-        if (cache != null) {
-            cache.end();
+        if (cache == null) return;
+        cache.end();
+        if (cache.parent != null) {
+            COMPILE_CACHE.set(cache.parent);
+            cache.parent = null;
         }
     }
 
     public static BlockState getCompileBlockState(RenderSectionRegion region, BlockPos pos) {
         CompileCache cache = COMPILE_CACHE.get();
-        if (cache == null) {
+        if (cache == null || cache.region != region) {
             return region.getBlockState(pos);
         }
-        if (cache.active && cache.sixFaceEnabled) {
+        if (cache.sixFaceEnabled) {
             cache.currentPos.set(pos.getX(), pos.getY(), pos.getZ());
             cache.hasCurrentPos = true;
             cache.visibilityCheckDone = false;
         }
-        if (cache.active && cache.stateCacheEnabled && cache.region == region) {
+        if (cache.stateCacheEnabled) {
             int index = cache.indexOrMinusOne(pos);
             if (index >= 0) {
                 return cache.stateAt(pos, index);
@@ -221,6 +227,7 @@ public final class VisibilityConfig {
         private static final byte OPEN = 3;
         private BlockState[] states;
         private byte[] flags;
+        private CompileCache parent;
         private RenderSectionRegion region;
         private int minX;
         private int minY;
