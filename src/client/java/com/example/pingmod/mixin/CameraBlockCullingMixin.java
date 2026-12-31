@@ -28,7 +28,7 @@ abstract class CameraBlockCullingMixin {
     @Shadow @Final private LevelRenderState levelRenderState;
     @Shadow private SectionRenderDispatcher sectionRenderDispatcher;
     @Unique private static final ChunkSectionLayer[] PINGMOD_NO_LAYERS = new ChunkSectionLayer[0];
-    @Unique private final CameraBlockCulling pingmod$culling = new CameraBlockCulling();
+    @Unique private CameraBlockCulling pingmod$culling;
     @Unique private boolean pingmod$active;
     @Unique private ChunkSectionLayer[] pingmod$passLayers;
     @Unique private boolean pingmod$collectDuringDraw;
@@ -45,6 +45,8 @@ abstract class CameraBlockCullingMixin {
         boolean wasOpen = pingmod$active && !pingmod$culling.hasBarriers();
         pingmod$active = false;
         if (!VisibilityConfig.isCameraBlockCullingEnabled()) {
+            // Sodium and disabled passes need no wall tables.
+            pingmod$culling = null;
             pingmod$retryAt = Long.MIN_VALUE;
             pingmod$warned = false;
             return sections;
@@ -52,6 +54,7 @@ abstract class CameraBlockCullingMixin {
         // The clock may have a negative origin or reset between worlds.
         if (now < pingmod$retryAt && pingmod$retryAt - now <= PINGMOD_RETRY_MS) return sections;
         try {
+            if (pingmod$culling == null) pingmod$culling = new CameraBlockCulling();
             if (pingmod$culling.begin(levelRenderState.cameraRenderState, now, fadeDuration)) {
                 // Reuse vanilla's loop after an open pass. Only the choice of
                 // traversal carries over. Every wall is tested again each pass.

@@ -1,5 +1,4 @@
 package com.example.pingmod.client;
-import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -17,7 +16,7 @@ public final class CoveredBlocksScreen extends Screen {
  private int selected,scrollOffset,maxScroll;
  private double scrollRemainder;
  private Button blockButton,particleButton,modsButton,doneButton;
- private final List<Button> controls=new ArrayList<>();
+ private final Button[] controls=new Button[8];
  private final int[] rowPositions=new int[6];
  private static final Component DESCRIPTION_HEADER=Component.literal("DESCRIPTION");
  private Component adaptiveLabel, heapLabel;
@@ -48,7 +47,7 @@ public final class CoveredBlocksScreen extends Screen {
   "Keeps Lithium’s AI optimizations enabled. The setting is saved to config/lithium.properties; restart Minecraft for the change to take effect.",
   "Automatically lowers render distance by 2 chunks at 85% heap use, then restores 1 chunk after three consecutive 10-second checks below 65%. Off by default. This does not increase the Java heap."
  };
- public CoveredBlocksScreen(Screen parent){super(Component.translatable("options.pingmod.menuTitle"));this.parent=parent;}
+ public CoveredBlocksScreen(Screen parent){super(SCREEN_TITLE);this.parent=parent;}
  private void layout(){
   int m=Math.max(8,Math.min(22,width/32)); w=Math.min(900,width-m*2); h=Math.min(550,height-m*2);
   x=(width-w)/2; y=(height-h)/2; row=Math.max(20,Math.min(28,h/17)); gap=5;
@@ -58,8 +57,7 @@ public final class CoveredBlocksScreen extends Screen {
   layout();
   blockButton=header(BLOCK_HEADER,b->blockOpen=!blockOpen); particleButton=header(PARTICLE_HEADER,b->particlesOpen=!particlesOpen); modsButton=header(MODS_HEADER,b->modsOpen=!modsOpen);
   addRenderableWidget(blockButton);addRenderableWidget(particleButton);addRenderableWidget(modsButton);
-  controls.clear();
-  for(int i=0;i<8;i++){
+  for(int i=0;i<controls.length;i++){
    final int n=i;
    Button b=new MenuButton(x+18,y+90,contentW,row,Component.empty(),v->{
     selected=n;
@@ -67,7 +65,7 @@ public final class CoveredBlocksScreen extends Screen {
     else if(n==6){LithiumToggle.toggle();v.setMessage(lithiumLabel());}
     else MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());
    });
-   b.active=false;controls.add(b);addRenderableWidget(b);
+   b.active=false;controls[i]=b;addRenderableWidget(b);
   }
   doneButton=new MenuButton(x+18,doneY,contentW,row,DONE_LABEL,b->Minecraft.getInstance().gui.setScreen(parent));addRenderableWidget(doneButton);
  }
@@ -101,8 +99,11 @@ public final class CoveredBlocksScreen extends Screen {
   if(i==1&&!VisibilityConfig.isSixFaceAvailable())return SODIUM_LABEL;
   boolean value=getValue(i);
   if(cachedLabels[i]==null||cachedLabelStates[i]!=value){
-   String k=switch(i){case 0->"options.pingmod.leafCulling";case 1->"options.pingmod.sixFaceBlockCheck";case 2->"options.pingmod.blockEntityCulling";case 3->"options.pingmod.mobOcclusion";case 4->"options.pingmod.cameraBlockCulling";default->"options.pingmod.particleCulling";};
-   cachedLabels[i]=i==0?Component.literal("Leaf Culling: "+(value?"ON":"OFF")):Component.translatable(k+(value?".on":".off"));
+   if(i==0)cachedLabels[i]=Component.literal("Leaf Culling: "+(value?"ON":"OFF"));
+   else{
+    String k=switch(i){case 1->"options.pingmod.sixFaceBlockCheck";case 2->"options.pingmod.blockEntityCulling";case 3->"options.pingmod.mobOcclusion";case 4->"options.pingmod.cameraBlockCulling";default->"options.pingmod.particleCulling";};
+    cachedLabels[i]=Component.translatable(k+(value?".on":".off"));
+   }
    cachedLabelStates[i]=value;
   }
   return cachedLabels[i];
@@ -117,9 +118,9 @@ public final class CoveredBlocksScreen extends Screen {
   position(particleButton,bx,py-sy,bw,headH);particleButton.active=fullyVisible(py-sy,headH,viewportTop,viewportBottom);
   position(modsButton,bx,myy-sy,bw,headH);modsButton.active=fullyVisible(myy-sy,headH,viewportTop,viewportBottom);
   int[] yy=rowPositions; for(int i=0;i<5;i++)yy[i]=by+headH+gap+i*(row+gap); yy[5]=py+headH+gap;
-  for(int i=0;i<6;i++){Button b=controls.get(i);int itemY=yy[i]-sy;position(b,bx,itemY,bw,row);float animation=i<5?blockAnim:particleAnim;b.active=((i!=1&&i!=4)||VisibilityConfig.isSixFaceAvailable())&&animation>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom);if(animation>.01f&&itemY+row>viewportTop&&itemY<viewportBottom){Component message=label(i);if(b.getMessage()!=message)b.setMessage(message);}}
-  Button lithiumControl=controls.get(6);int lithiumY=myy-sy+headH+gap;position(lithiumControl,bx,lithiumY,bw,row);lithiumControl.active=modsAnim>.97f&&fullyVisible(lithiumY,row,viewportTop,viewportBottom);
-  Button adaptiveControl=controls.get(7);
+  for(int i=0;i<6;i++){Button b=controls[i];int itemY=yy[i]-sy;position(b,bx,itemY,bw,row);float animation=i<5?blockAnim:particleAnim;b.active=((i!=1&&i!=4)||VisibilityConfig.isSixFaceAvailable())&&animation>.97f&&fullyVisible(itemY,row,viewportTop,viewportBottom);if(animation>.01f&&itemY+row>viewportTop&&itemY<viewportBottom){Component message=label(i);if(b.getMessage()!=message)b.setMessage(message);}}
+  Button lithiumControl=controls[6];int lithiumY=myy-sy+headH+gap;position(lithiumControl,bx,lithiumY,bw,row);lithiumControl.active=modsAnim>.97f&&fullyVisible(lithiumY,row,viewportTop,viewportBottom);
+  Button adaptiveControl=controls[7];
   int adaptiveY=lithiumY+row+gap;
   position(adaptiveControl,bx,adaptiveY,bw,row);
   adaptiveControl.active=modsAnim>.97f&&fullyVisible(adaptiveY,row,viewportTop,viewportBottom);
@@ -128,9 +129,9 @@ public final class CoveredBlocksScreen extends Screen {
   super.extractRenderState(g,mx,my,pt);
   g.centeredText(font,SCREEN_TITLE,x+w/2,y+16,0xFFFF5555);
   g.enableScissor(x+10,y+38,descX-8,doneY-8);
-  drawHeader(g,"BLOCK",bx,by-sy,bw,headH,blockAnim,mx,my);
-  drawHeader(g,"PARTICLES",bx,py-sy,bw,headH,particleAnim,mx,my);
-  drawHeader(g,"MODS",bx,myy-sy,bw,headH,modsAnim,mx,my);
+  drawHeader(g,BLOCK_HEADER,bx,by-sy,bw,headH,blockAnim,mx,my);
+  drawHeader(g,PARTICLE_HEADER,bx,py-sy,bw,headH,particleAnim,mx,my);
+  drawHeader(g,MODS_HEADER,bx,myy-sy,bw,headH,modsAnim,mx,my);
   for(int i=0;i<5&&yy[i]+row<=py;i++)drawSetting(g,bx,yy[i]-sy,bw,row,i,blockAnim,mx,my);
   if(yy[5]+row<=myy)drawSetting(g,bx,yy[5]-sy,bw,row,5,particleAnim,mx,my);
   if(modsAnim>.01f&&lithiumY+row>viewportTop&&lithiumY<viewportBottom){rounded(g,bx,lithiumY,bw,row,alpha(0xFF303030,modsAnim));Component message=lithiumLabel();if(lithiumControl.getMessage()!=message)lithiumControl.setMessage(message);g.centeredText(font,message,bx+bw/2,lithiumY+(row-8)/2,alpha(0xFFFFFFFF,modsAnim));}
@@ -211,7 +212,7 @@ public final class CoveredBlocksScreen extends Screen {
    if(fullyVisible(lithiumY,row,viewportTop,viewportBottom)&&inside(mx,my,bx,lithiumY,bw,row)){
     selected=6;LithiumToggle.toggle();return true;
    }
-   int adaptiveY=lithiumY+1*(row+gap);
+   int adaptiveY=lithiumY+row+gap;
    if(fullyVisible(adaptiveY,row,viewportTop,viewportBottom)&&inside(mx,my,bx,adaptiveY,bw,row)){
     MemoryConfig.setAdaptiveRenderDistanceEnabled(!MemoryConfig.isAdaptiveRenderDistanceEnabled());selected=7;return true;
    }
@@ -239,8 +240,8 @@ public final class CoveredBlocksScreen extends Screen {
   rounded(g,trackX,thumbY,6,thumbH,0xFF555555);
  }
  private void position(Button b,int px,int py,int pw,int ph){if(b.getX()!=px)b.setX(px);if(b.getY()!=py)b.setY(py);if(b.getWidth()!=pw)b.setWidth(pw);if(b.getHeight()!=ph)b.setHeight(ph);}
- private void drawHeader(GuiGraphicsExtractor g,String name,int px,int py,int pw,int ph,float a,int mx,int my){rounded(g,px,py,pw,ph,inside(mx,my,px,py,pw,ph)?0xFFFF5555:0xFFDA2929);Component heading=switch(name){case "BLOCK"->BLOCK_HEADER;case "PARTICLES"->PARTICLE_HEADER;default->MODS_HEADER;};g.centeredText(font,heading,px+pw/2,py+(ph-8)/2,0xFFFFFFFF);arrow(g,px+pw-20,py+ph/2,a);}
- private void drawSetting(GuiGraphicsExtractor g,int px,int py,int pw,int ph,int i,float a,int mx,int my){if(a<=.01f||py+ph<=y+38||py>=doneY-8)return;rounded(g,px,py,pw,ph,alpha(inside(mx,my,px,py,pw,ph)?0xFF494949:0xFF303030,a));g.centeredText(font,controls.get(i).getMessage(),px+pw/2,py+(ph-8)/2,alpha(0xFFFFFFFF,a));}
+ private void drawHeader(GuiGraphicsExtractor g,Component heading,int px,int py,int pw,int ph,float a,int mx,int my){rounded(g,px,py,pw,ph,inside(mx,my,px,py,pw,ph)?0xFFFF5555:0xFFDA2929);g.centeredText(font,heading,px+pw/2,py+(ph-8)/2,0xFFFFFFFF);arrow(g,px+pw-20,py+ph/2,a);}
+ private void drawSetting(GuiGraphicsExtractor g,int px,int py,int pw,int ph,int i,float a,int mx,int my){if(a<=.01f||py+ph<=y+38||py>=doneY-8)return;rounded(g,px,py,pw,ph,alpha(inside(mx,my,px,py,pw,ph)?0xFF494949:0xFF303030,a));g.centeredText(font,controls[i].getMessage(),px+pw/2,py+(ph-8)/2,alpha(0xFFFFFFFF,a));}
  private static int alpha(int c,float a){return (Math.max(0,Math.min(255,(int)(a*255)))<<24)|(c&0xffffff);}
  private static void arrow(GuiGraphicsExtractor g,int cx,int cy,float a){int s=5;if(a<.5f){g.fill(cx-2,cy-s,cx,cy+s+1,0xffffffff);g.fill(cx,cy-s+2,cx+3,cy+s-1,0xffffffff);g.fill(cx+3,cy-s+4,cx+5,cy+s-3,0xffffffff);}else{g.fill(cx-s,cy-2,cx+s+1,cy,0xffffffff);g.fill(cx-s+2,cy,cx+s-1,cy+3,0xffffffff);g.fill(cx-s+4,cy+3,cx+s-3,cy+5,0xffffffff);}}
  private static boolean fullyVisible(int itemY,int itemHeight,int viewportTop,int viewportBottom){return itemY>=viewportTop&&itemY+itemHeight<=viewportBottom;}

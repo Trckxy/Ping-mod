@@ -126,13 +126,15 @@ class TerrainPassTest {
         set(renderer, "levelRenderState", state);
         set(renderer, "optionsRenderState", allocator.newInstance(OptionsRenderState.class));
         set(renderer, "sectionRenderDispatcher", probe);
-        set(renderer, "pingmod$culling", new CameraBlockCulling());
+        var walls = LevelRenderer.class.getDeclaredField("pingmod$culling");
+        walls.setAccessible(true);
 
         var pass = LevelRenderer.class.getDeclaredMethod("extractSectionDrawGroups", boolean.class, List.class, Map.class);
         pass.setAccessible(true);
         boolean saved = VisibilityConfig.isCameraBlockCullingEnabled();
         try {
-            for (boolean enabled : new boolean[]{false, true, false}) {
+            for (boolean enabled : new boolean[]{false, true, false, true}) {
+                Object firstPass = null;
                 VisibilityConfig.setCameraBlockCullingEnabled(enabled);
                 for (int mask = 0; mask < 8; mask++) {
                     draws.clear();
@@ -144,6 +146,13 @@ class TerrainPassTest {
                         if (present || !enabled) expected.add(layer);
                     }
                     pass.invoke(renderer, false, List.of(), Map.of());
+                    if (enabled) {
+                        if (mask == 0) firstPass = walls.get(renderer);
+                        assertNotNull(firstPass);
+                        assertSame(firstPass, walls.get(renderer));
+                    } else {
+                        assertNull(walls.get(renderer));
+                    }
                     assertFalse(probe.locked);
                     assertEquals(expected, probe.lookups, "mask=" + mask + ", enabled=" + enabled);
                     assertEquals(1, visible.size());

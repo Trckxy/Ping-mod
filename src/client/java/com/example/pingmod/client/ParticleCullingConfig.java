@@ -23,6 +23,8 @@ public final class ParticleCullingConfig {
     private static Path configPath;
     private static boolean pendingSave;
     private static long saveDeadline;
+    private static boolean savedEnabled;
+    private static int savedDistance;
 
     public static void flushPendingSave(boolean force) {
         if (pendingSave && (force || System.nanoTime() - saveDeadline >= 0)) save();
@@ -34,22 +36,19 @@ public final class ParticleCullingConfig {
     public static void load(Minecraft client) {
         active = enabled = false;
         pendingSave = false;
-        applyDistance(6);
+        applyClampedDistance(6);
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod-particles.properties");
-        if (!Files.exists(configPath)) {
-            return;
-        }
-
-        Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(configPath)) {
+            Properties properties = new Properties();
             properties.load(input);
             enabled = Boolean.parseBoolean(properties.getProperty(ENABLED_KEY, "false").trim());
             try { applyDistance(Integer.parseInt(properties.getProperty(DISTANCE_KEY, "6").trim())); }
-            catch (NumberFormatException ignored) { applyDistance(6); }
-        } catch (IOException | IllegalArgumentException exception) {
+            catch (NumberFormatException ignored) { /* Keep the default distance. */ }
+        } catch (IOException | IllegalArgumentException | SecurityException | UnsupportedOperationException exception) {
             enabled = false;
         }
-        active = enabled;
+        active = savedEnabled = enabled;
+        savedDistance = distanceChunks;
     }
 
     private static synchronized void pauseCulling(Throwable cause) {
@@ -67,7 +66,7 @@ public final class ParticleCullingConfig {
             return;
         }
         active = enabled = value;
-        save();
+        scheduleSave();
     }
 
     public static int getDistanceChunks() { return distanceChunks; }
@@ -86,8 +85,12 @@ public final class ParticleCullingConfig {
         int clamped = Math.max(1, Math.min(128, value));
         if (distanceChunks == clamped) return;
         applyClampedDistance(clamped);
-        pendingSave = true;
-        saveDeadline = System.nanoTime() + 1_000_000_000L;
+        scheduleSave();
+    }
+
+    private static void scheduleSave() {
+        pendingSave = configPath != null && (enabled != savedEnabled || distanceChunks != savedDistance);
+        if (pendingSave) saveDeadline = System.nanoTime() + 1_000_000_000L;
     }
 
     // The render camera can move independently of the player, even between ticks.
@@ -103,16 +106,14 @@ public final class ParticleCullingConfig {
     }
 
     private static void save() {
-        if (configPath == null) {
-            return;
-        }
-
         Properties properties = new Properties();
         properties.setProperty(ENABLED_KEY, Boolean.toString(enabled));
         properties.setProperty(DISTANCE_KEY, Integer.toString(distanceChunks));
 
         try {
             ConfigFiles.save(configPath, properties, "Ping Mod particle settings");
+            savedEnabled = enabled;
+            savedDistance = distanceChunks;
             pendingSave = false;
         } catch (IOException exception) {
             pendingSave = true;

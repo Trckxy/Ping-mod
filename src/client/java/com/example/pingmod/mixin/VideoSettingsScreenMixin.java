@@ -38,11 +38,6 @@ abstract class VideoSettingsScreenMixin {
             ParticleCullingConfig.isEnabled(),
             ParticleCullingConfig::setEnabled
         );
-        OptionInstance<Boolean> sixFaceOption = OptionInstance.createBoolean(
-            "options.pingmod.sixFaceBlockCheck",
-            VisibilityConfig.isSixFaceBlockCheckEnabled(),
-            VisibilityConfig::setSixFaceBlockCheckEnabled
-        );
         OptionInstance<Boolean> blockEntityOption = OptionInstance.createBoolean(
             "options.pingmod.blockEntityCulling",
             VisibilityConfig.isBlockEntityCullingEnabled(),
@@ -61,6 +56,11 @@ abstract class VideoSettingsScreenMixin {
             VisibilityConfig::setLeafCullingEnabled
         );
         if (VisibilityConfig.isSixFaceAvailable()) {
+            OptionInstance<Boolean> sixFaceOption = OptionInstance.createBoolean(
+                "options.pingmod.sixFaceBlockCheck",
+                VisibilityConfig.isSixFaceBlockCheckEnabled(),
+                VisibilityConfig::setSixFaceBlockCheckEnabled
+            );
             list.addSmall(sixFaceOption, leafOption);
             list.addBig(OptionInstance.createBoolean(
                 "options.pingmod.cameraBlockCulling",

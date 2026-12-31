@@ -18,7 +18,8 @@ public final class MemoryConfig {
     private static int lastAppliedRenderDistance = -1;
     private static Path configPath;
     private static boolean pendingSave;
-    private static long retryDeadline;
+    private static long saveDeadline;
+    private static boolean savedEnabled;
 
     private MemoryConfig() {}
 
@@ -27,19 +28,17 @@ public final class MemoryConfig {
         paused = false;
         Path configDir = client.gameDirectory.toPath().resolve("config");
         configPath = configDir.resolve("pingmod-memory.properties");
-        if (Files.exists(configPath)) {
+        adaptiveRenderDistanceEnabled = false;
+        try (var input = Files.newInputStream(configPath)) {
             Properties properties = new Properties();
-            try (var input = Files.newInputStream(configPath)) {
-                properties.load(input);
-                adaptiveRenderDistanceEnabled = Boolean.parseBoolean(properties.getProperty("adaptive-render-distance", "false").trim());
-            } catch (IOException | IllegalArgumentException exception) {
-                PingMod.LOGGER.warn("Could not read Ping Mod memory settings.", exception);
-                adaptiveRenderDistanceEnabled = false;
-            }
-        } else {
-            adaptiveRenderDistanceEnabled = false;
+            properties.load(input);
+            adaptiveRenderDistanceEnabled = Boolean.parseBoolean(properties.getProperty("adaptive-render-distance", "false").trim());
+        } catch (java.nio.file.NoSuchFileException missing) {
+            // Defaults need no file until the user makes a change.
+        } catch (IOException | IllegalArgumentException | SecurityException | UnsupportedOperationException exception) {
+            PingMod.LOGGER.warn("Could not read Ping Mod memory settings.", exception);
         }
-        if (!Files.exists(configPath)) save();
+        savedEnabled = adaptiveRenderDistanceEnabled;
     }
 
     public static long getUsedHeapMb() {
@@ -68,7 +67,8 @@ public final class MemoryConfig {
             if (!value && lastAppliedRenderDistance >= 0) {
                 restorePreferredRenderDistance(Minecraft.getInstance());
             }
-            save();
+            pendingSave = configPath != null && value != savedEnabled;
+            if (pendingSave) saveDeadline = System.nanoTime() + 1_000_000_000L;
         }
     }
 
@@ -182,19 +182,19 @@ public final class MemoryConfig {
     }
 
     public static void flushPendingSave(boolean force) {
-        if (pendingSave && (force || System.nanoTime() - retryDeadline >= 0)) save();
+        if (pendingSave && (force || System.nanoTime() - saveDeadline >= 0)) save();
     }
 
     private static void save() {
-        if (configPath == null) return;
         try {
             Properties properties = new Properties();
             properties.setProperty("adaptive-render-distance", Boolean.toString(adaptiveRenderDistanceEnabled));
             ConfigFiles.save(configPath, properties, "Ping Mod memory settings");
+            savedEnabled = adaptiveRenderDistanceEnabled;
             pendingSave = false;
         } catch (IOException exception) {
             pendingSave = true;
-            retryDeadline = System.nanoTime() + 5_000_000_000L;
+            saveDeadline = System.nanoTime() + 5_000_000_000L;
             PingMod.LOGGER.warn("Could not save Ping Mod memory settings. Retrying in five seconds.", exception);
         }
     }

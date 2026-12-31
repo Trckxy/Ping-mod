@@ -22,6 +22,57 @@ class ClientRegressionTest {
     // Load each transformed target under Fabric without starting a game window.
     // This catches invalid mixin signatures even for settings that start disabled.
     @Test
+    void quickChangesOnlyPersistTheFinalSettings(@TempDir Path dir) throws ReflectiveOperationException, IOException {
+        var memoryPath = MemoryConfig.class.getDeclaredField("configPath");
+        var particlePath = ParticleCullingConfig.class.getDeclaredField("configPath");
+        memoryPath.setAccessible(true);
+        particlePath.setAccessible(true);
+        // The headless launcher does not initialize the user's configuration.
+        assertNull(memoryPath.get(null));
+        assertNull(particlePath.get(null));
+        Path memory = dir.resolve("memory.properties");
+        Path particles = dir.resolve("particles.properties");
+        boolean adaptive = MemoryConfig.isAdaptiveRenderDistanceEnabled();
+        boolean enabled = ParticleCullingConfig.isEnabled();
+        int distance = ParticleCullingConfig.getDistanceChunks();
+        int changed = distance == 8 ? 7 : 8;
+        try {
+            memoryPath.set(null, memory);
+            particlePath.set(null, particles);
+            MemoryConfig.setAdaptiveRenderDistanceEnabled(!adaptive);
+            ParticleCullingConfig.setEnabled(!enabled);
+            ParticleCullingConfig.setDistanceChunks(changed);
+            MemoryConfig.setAdaptiveRenderDistanceEnabled(adaptive);
+            ParticleCullingConfig.setEnabled(enabled);
+            ParticleCullingConfig.setDistanceChunks(distance);
+            MemoryConfig.flushPendingSave(true);
+            ParticleCullingConfig.flushPendingSave(true);
+            assertFalse(Files.exists(memory));
+            assertFalse(Files.exists(particles));
+
+            MemoryConfig.setAdaptiveRenderDistanceEnabled(!adaptive);
+            ParticleCullingConfig.setDistanceChunks(changed);
+            ParticleCullingConfig.setEnabled(!enabled);
+            assertFalse(Files.exists(memory));
+            assertFalse(Files.exists(particles));
+            MemoryConfig.flushPendingSave(true);
+            ParticleCullingConfig.flushPendingSave(true);
+            assertTrue(Files.readString(memory).contains("adaptive-render-distance=" + !adaptive));
+            String result = Files.readString(particles);
+            assertTrue(result.contains("cull-distant-particles=" + !enabled));
+            assertTrue(result.contains("particle-distance-chunks=" + changed));
+        } finally {
+            MemoryConfig.setAdaptiveRenderDistanceEnabled(adaptive);
+            ParticleCullingConfig.setEnabled(enabled);
+            ParticleCullingConfig.setDistanceChunks(distance);
+            MemoryConfig.flushPendingSave(true);
+            ParticleCullingConfig.flushPendingSave(true);
+            memoryPath.set(null, null);
+            particlePath.set(null, null);
+        }
+    }
+
+    @Test
     void blockedConfigCanLoadBackupButCannotStartSave(@TempDir Path dir) throws IOException {
         Path primary = Files.createDirectory(dir.resolve("pingmod.properties"));
         Path backup = dir.resolve("pingmod.properties.bak");
