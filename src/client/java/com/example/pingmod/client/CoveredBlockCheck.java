@@ -17,7 +17,9 @@ public final class CoveredBlockCheck {
     private static final byte SOLID = 1;
     // Every value >= NON_SOLID is an opening for the solid-block check.
     private static final byte NON_SOLID = 2;
-    private static final byte LEAF = 3;
+    // The low bit marks both kinds of neighbor that hide a leaf face.
+    // A leaf must still count as non-solid when checking a stone model.
+    private static final byte LEAF = NON_SOLID | SOLID;
     private static final int WEST = 1 << Direction.WEST.ordinal();
     private static final int DOWN = 1 << Direction.DOWN.ordinal();
     private static final int NORTH = 1 << Direction.NORTH.ordinal();
@@ -116,12 +118,12 @@ public final class CoveredBlockCheck {
         int index = (y << 8) | (z << 4) | x;
         if (solidRender[index] != NON_SOLID) return 0;
         solidRender[index] = LEAF;
-        // Only earlier models in the same section are known. Unknown and
-        // cross-section neighbors go through Minecraft's usual face test.
+        // A solid-render state has full face occlusion. Reuse it just like
+        // a known leaf. Leave unknown and cross-section faces to Fabric.
         int mask = 0;
-        if (x > 0 && solidRender[index - 1] == LEAF) mask |= WEST;
-        if (y > 0 && solidRender[index - 256] == LEAF) mask |= DOWN;
-        if (z > 0 && solidRender[index - 16] == LEAF) mask |= NORTH;
+        if (x > 0) mask |= (solidRender[index - 1] & SOLID) * WEST;
+        if (y > 0) mask |= (solidRender[index - 256] & SOLID) * DOWN;
+        if (z > 0) mask |= (solidRender[index - 16] & SOLID) * NORTH;
         return mask;
     }
 

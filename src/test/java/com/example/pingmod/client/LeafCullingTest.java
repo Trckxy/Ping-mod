@@ -140,7 +140,12 @@ class LeafCullingTest {
                 verifyMesh(region, Shape.CUBE, smooth, 8, 36, 4);
                 // Stone is visible through leaves. A leaf marker must never
                 // count as solid when testing the next stone block.
-                verifyMesh(region, Shape.STONE_AND_LEAVES, smooth, 8, 48, 6);
+                // Six faces against earlier stone can skip the neighbor lookup.
+                verifyMesh(region, Shape.STONE_AND_LEAVES, smooth, 8, 42, 6);
+                // 3 axes x 15 inner planes x 128 leaf-to-stone pairs.
+                verifyMesh(region, Shape.MIXED_SECTION, smooth, 4096, 24576 - 5760, 2176);
+                // Reuse the same scratch buffer after stone. Glass must stay open.
+                verifyMesh(region, Shape.GLASS_AND_LEAVES, smooth, 8, 48, 8);
             }
         } finally {
             flags.setInt(null, saved);
@@ -165,7 +170,7 @@ class LeafCullingTest {
         }
     }
 
-    private enum Shape { CUBE, FULL, SURROUNDED, CHECKERBOARD, STONE_AND_LEAVES }
+    private enum Shape { CUBE, FULL, SURROUNDED, CHECKERBOARD, STONE_AND_LEAVES, MIXED_SECTION, GLASS_AND_LEAVES }
 
     private static class TestRegion extends RenderSectionRegion {
         static final SectionPos ORIGIN = SectionPos.of(-32, -3, 15);
@@ -179,12 +184,18 @@ class LeafCullingTest {
             int y = p.getY() - ORIGIN.minBlockY();
             int z = p.getZ() - ORIGIN.minBlockZ();
             if (shape == Shape.SURROUNDED) return Blocks.OAK_LEAVES.defaultBlockState();
-            int size = shape == Shape.CUBE || shape == Shape.STONE_AND_LEAVES ? 2 : 16;
+            int size = switch (shape) {
+                case CUBE, STONE_AND_LEAVES, GLASS_AND_LEAVES -> 2;
+                default -> 16;
+            };
             if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size
                     || (shape == Shape.CHECKERBOARD && (x + y + z) % 2 != 0)) {
                 return Blocks.AIR.defaultBlockState();
             }
-            if (shape == Shape.STONE_AND_LEAVES && (x + y + z) % 2 != 0) return Blocks.STONE.defaultBlockState();
+            if ((x + y + z) % 2 != 0) {
+                if (shape == Shape.GLASS_AND_LEAVES) return Blocks.GLASS.defaultBlockState();
+                if (shape == Shape.STONE_AND_LEAVES || shape == Shape.MIXED_SECTION) return Blocks.STONE.defaultBlockState();
+            }
             return ((x & 1) == 0 ? Blocks.OAK_LEAVES : Blocks.BIRCH_LEAVES).defaultBlockState();
         }
     }
