@@ -1,11 +1,15 @@
 package com.example.pingmod.client;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objenesis.ObjenesisStd;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -32,6 +36,37 @@ class ClientRegressionTest {
             assertTrue(Arrays.stream(methods).anyMatch(m -> m.getName().contains("pingmod$" + handler)),
                     name + " missing " + handler);
         }
+    }
+
+    @Test
+    void recoverOnlyBrokenSettingsAndKeepBothVersions(@TempDir Path dir) throws IOException {
+        Path config = dir.resolve("pingmod.properties");
+        Path backup = dir.resolve("pingmod.properties.bak");
+        String good = "six-face-block-check=true\nsection-render-cache=false\nleaf-culling=false\n";
+        Files.writeString(backup, good);
+        Files.writeString(config, "six-face-block-check=oops\nsection-render-cache=true\nleaf-culling=true\nextra=value\n");
+        var settings = ConfigFiles.readVisibility(config, true);
+        assertEquals("true", settings.getProperty("six-face-block-check"));
+        assertEquals("true", settings.getProperty("section-render-cache"));
+        assertEquals("true", settings.getProperty("leaf-culling"));
+        assertEquals("value", settings.getProperty("extra"));
+        assertEquals(good, Files.readString(backup));
+        ConfigFiles.save(config, settings, "repaired");
+        assertEquals(settings, ConfigFiles.readVisibility(config, false));
+        Files.writeString(config, "oops=\\uXXZZ");
+        assertEquals("false", ConfigFiles.readVisibility(config, true).getProperty("section-render-cache"));
+        assertEquals(good, Files.readString(backup));
+    }
+
+    @Test
+    void unrelatedCorruptionDoesNotEnableOldCombinedToggle(@TempDir Path dir) throws IOException {
+        Path config = dir.resolve("pingmod.properties");
+        Files.writeString(dir.resolve("pingmod.properties.bak"), "hide-covered-blocks=true\n");
+        Files.writeString(config, "leaf-culling=false\nmob-occlusion=invalid\n");
+        var settings = ConfigFiles.readVisibility(config, false);
+        assertFalse(settings.containsKey("hide-covered-blocks"));
+        assertFalse(settings.containsKey("six-face-block-check"));
+        assertFalse(settings.containsKey("block-entity-culling"));
     }
 
     @Test

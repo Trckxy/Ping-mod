@@ -7,8 +7,92 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
+import com.example.pingmod.PingMod;
+
 final class ConfigFiles {
     private ConfigFiles() {}
+
+    // Both Minecraft versions share pingmod.properties. Validate both sets
+    // before rotating the backup, and leave unrelated keys untouched.
+    private static final String[] VISIBILITY_KEYS = {
+        "hide-covered-blocks", "six-face-block-check", "block-entity-culling",
+        "mob-occlusion", "leaf-culling", "camera-block-culling", "section-render-cache"
+    };
+
+    static Properties readVisibility(Path path, boolean beforeSave) {
+        Path backup = path.resolveSibling(path.getFileName() + ".bak");
+        Properties values = read(path);
+        if (values == null) return readBackup(backup);
+        boolean valid = false;
+        Properties previous = null;
+        for (String key : VISIBILITY_KEYS) {
+            String value = values.getProperty(key);
+            if (value == null) continue;
+            if (normalize(values, key, value)) {
+                valid = true;
+                continue;
+            }
+            PingMod.LOGGER.warn("Recovering invalid {} in {}.", key, path);
+            if (previous == null) previous = readBackup(backup);
+            values.remove(key);
+            String saved = previous.getProperty(key);
+            if (saved == null && ("six-face-block-check".equals(key) || "block-entity-culling".equals(key))) {
+                saved = previous.getProperty("hide-covered-blocks");
+            }
+            if (saved != null) values.setProperty(key, saved);
+        }
+        if (!valid) {
+            if (previous == null) previous = readBackup(backup);
+            // Keep unknown primary keys even when all known settings were lost.
+            for (String key : VISIBILITY_KEYS) values.remove(key);
+            previous.putAll(values);
+            return previous;
+        }
+        if (previous == null && beforeSave) {
+            try {
+                save(backup, values, "Ping Mod backup");
+            } catch (IOException exception) {
+                PingMod.LOGGER.warn("Could not back up Ping Mod settings.", exception);
+            }
+        }
+        return values;
+    }
+
+    private static Properties readBackup(Path path) {
+        Properties values = read(path);
+        if (values == null) return new Properties();
+        for (String key : VISIBILITY_KEYS) {
+            String value = values.getProperty(key);
+            if (value != null && !normalize(values, key, value)) values.remove(key);
+        }
+        return values;
+    }
+
+    private static boolean normalize(Properties values, String key, String value) {
+        value = value.trim();
+        if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) return false;
+        values.setProperty(key, value);
+        return true;
+    }
+
+    private static void removeObsoleteKey(Properties values) {
+        if (values.containsKey("six-face-block-check") || values.containsKey("block-entity-culling")) {
+            values.remove("hide-covered-blocks");
+        }
+    }
+
+    private static Properties read(Path path) {
+        if (Files.notExists(path)) return null;
+        try (var input = Files.newInputStream(path)) {
+            Properties values = new Properties();
+            values.load(input);
+            removeObsoleteKey(values);
+            return values;
+        } catch (IOException | IllegalArgumentException exception) {
+            PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", path, exception);
+            return null;
+        }
+    }
 
     static void save(Path path, Properties values, String comment) throws IOException {
         Files.createDirectories(path.getParent());

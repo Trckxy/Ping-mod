@@ -1,8 +1,6 @@
 package com.example.pingmod.client;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
@@ -61,9 +59,7 @@ public final class VisibilityConfig {
     public static void load(Minecraft client) {
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
         pendingSave = false;
-        Properties settings = read(configPath, true);
-        if (settings == null) settings = read(backupPath(), false);
-        if (settings == null) settings = new Properties();
+        Properties settings = ConfigFiles.readVisibility(configPath, false);
         String legacy = settings.getProperty(LEGACY_KEY, "false");
         sixFaceBlockCheckEnabled = Boolean.parseBoolean(settings.getProperty(SIX_FACE_KEY, legacy));
         blockEntityCullingEnabled = Boolean.parseBoolean(settings.getProperty(BLOCK_ENTITY_KEY, legacy));
@@ -72,53 +68,6 @@ public final class VisibilityConfig {
         mobOcclusionEnabled = Boolean.parseBoolean(settings.getProperty(MOB_KEY, "false"));
         savedFlags = preferenceFlags();
         applyRenderSettings(client);
-    }
-
-    private static Properties read(Path source, boolean recoverKeys) {
-        if (Files.notExists(source)) return null;
-        try (InputStream input = Files.newInputStream(source)) {
-            Properties settings = new Properties();
-            settings.load(input);
-            // The combined toggle only belongs to files from before the split.
-            // Check before recovery so a broken modern value cannot revive it.
-            boolean hasSixFace = settings.containsKey(SIX_FACE_KEY);
-            boolean hasBlockEntity = settings.containsKey(BLOCK_ENTITY_KEY);
-            if (hasSixFace || hasBlockEntity) settings.remove(LEGACY_KEY);
-            Properties backup = null;
-            boolean recognized = false;
-            for (String key : new String[]{LEGACY_KEY, SIX_FACE_KEY, BLOCK_ENTITY_KEY, MOB_KEY, CAMERA_KEY, "leaf-culling"}) {
-                String value = settings.getProperty(key);
-                if (value == null) continue;
-                value = value.trim();
-                if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
-                    settings.setProperty(key, value);
-                    recognized = true;
-                    continue;
-                }
-                // Only the primary load can recover individual toggles. Never
-                // promote a partially damaged file to the known-good backup.
-                if (!recoverKeys) throw new IllegalArgumentException("Invalid boolean for " + key);
-                PingMod.LOGGER.warn("Invalid value for {} in {}. Recovering this setting.", key, source);
-                if (backup == null) {
-                    backup = read(backupPath(), false);
-                    if (backup == null) backup = new Properties();
-                }
-                settings.remove(key);
-                String previous = backup.getProperty(key);
-                if (previous != null) settings.setProperty(key, previous);
-            }
-            if (!recognized && backup != null) return backup;
-            if (!recognized) throw new IllegalArgumentException("No visibility settings found");
-            // A pre-split backup can restore the pair if both entries were damaged.
-            if (hasSixFace && hasBlockEntity && !settings.containsKey(SIX_FACE_KEY)
-                    && !settings.containsKey(BLOCK_ENTITY_KEY) && backup != null && backup.containsKey(LEGACY_KEY)) {
-                settings.setProperty(LEGACY_KEY, backup.getProperty(LEGACY_KEY));
-            }
-            return settings;
-        } catch (IOException | IllegalArgumentException exception) {
-            PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", source, exception);
-            return null;
-        }
     }
 
     public static boolean areCompileOptimizationsEnabled() { return (appliedFlags & SIX_FACE) != 0; }
@@ -230,23 +179,9 @@ public final class VisibilityConfig {
         client.levelExtractor.allChanged();
     }
 
-    private static Path backupPath() {
-        return configPath.resolveSibling(configPath.getFileName() + ".bak");
-    }
-
     private static void save() {
         if (configPath == null) return;
-        // Back up only a valid file. A blocked backup must not block the primary save.
-        Properties previous = read(configPath, false);
-        if (previous != null) {
-            try {
-                ConfigFiles.save(backupPath(), previous, "Ping Mod backup");
-            } catch (IOException exception) {
-                PingMod.LOGGER.warn("Could not back up Ping Mod settings.", exception);
-            }
-        }
-        // Both releases share this file. Keep keys owned by the other version.
-        Properties properties = previous != null ? previous : new Properties();
+        Properties properties = ConfigFiles.readVisibility(configPath, true);
         properties.remove(LEGACY_KEY);
         properties.setProperty("leaf-culling", Boolean.toString(leafCullingEnabled));
         properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
