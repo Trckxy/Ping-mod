@@ -24,7 +24,7 @@ public final class ParticleCullingConfig {
     private static boolean pendingSave;
     private static long saveDeadline;
     private static boolean savedEnabled;
-    private static int savedDistance;
+    private static int savedDistance = distanceChunks;
 
     public static void flushPendingSave(boolean force) {
         if (pendingSave && (force || System.nanoTime() - saveDeadline >= 0)) save();
