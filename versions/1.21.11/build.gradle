@@ -47,7 +47,8 @@ dependencies {
     include "maven.modrinth:gvQqBUqZ:Ow7wA0kG"
     modImplementation "maven.modrinth:5ZwdcRci:4EwhsTu7"
     include "maven.modrinth:5ZwdcRci:4EwhsTu7"
-    modImplementation "net.caffeinemc:sodium-fabric-api:0.8.0+mc1.21.11"
+    // Only the integration compiles against this API. It lacks Sodium's runtime mixins.
+    modCompileOnly "net.caffeinemc:sodium-fabric-api:0.8.0+mc1.21.11"
 
     testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
     testImplementation "org.objenesis:objenesis:3.4"
