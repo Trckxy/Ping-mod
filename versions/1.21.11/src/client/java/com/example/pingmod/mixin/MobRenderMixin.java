@@ -37,7 +37,7 @@ abstract class MobRenderMixin {
             }
         } catch (RuntimeException | IncompatibleClassChangeError exception) {
             if (MobOcclusionCheck.disableAfterFailure()) {
-                PingMod.LOGGER.warn("Mob occlusion failed. Rendering mobs normally for this session.", exception);
+                PingMod.LOGGER.warn("Mob occlusion failed. Rendering mobs normally until toggled off and on.", exception);
             }
         }
     }

@@ -1,16 +1,51 @@
 package com.example.pingmod.client;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objenesis.ObjenesisStd;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LegacyCompileTest {
+    @Test
+    void blockedConfigCanLoadBackupButCannotStartSave(@TempDir Path dir) throws IOException {
+        Path primary = Files.createDirectory(dir.resolve("pingmod.properties"));
+        Path backup = dir.resolve("pingmod.properties.bak");
+        String good = "mob-occlusion=true\nextra=keep\n";
+        Files.writeString(backup, good);
+        assertEquals("true", ConfigFiles.loadVisibility(primary).getProperty("mob-occlusion"));
+        assertThrows(IOException.class, () -> ConfigFiles.readVisibility(primary, true));
+        assertEquals(good, Files.readString(backup));
+        Files.delete(primary);
+        assertEquals("keep", ConfigFiles.readVisibility(primary, true).getProperty("extra"));
+    }
+
+    @Test
+    void mobFailureRetriesOnlyOnExplicitReenable() {
+        boolean saved = VisibilityConfig.isMobOcclusionEnabled();
+        try {
+            VisibilityConfig.setMobOcclusionEnabled(true);
+            assertTrue(MobOcclusionCheck.disableAfterFailure());
+            MobOcclusionCheck.clearCache();
+            VisibilityConfig.setMobOcclusionEnabled(true);
+            assertFalse(MobOcclusionCheck.disableAfterFailure());
+            VisibilityConfig.setMobOcclusionEnabled(false);
+            VisibilityConfig.setMobOcclusionEnabled(true);
+            assertTrue(MobOcclusionCheck.disableAfterFailure());
+        } finally {
+            MobOcclusionCheck.onReenabled();
+            VisibilityConfig.setMobOcclusionEnabled(saved);
+        }
+    }
+
     @Test
     void compilerLoadsAndReleasesCacheOnFailure() throws ReflectiveOperationException {
         var methods = SectionCompiler.class.getDeclaredMethods();

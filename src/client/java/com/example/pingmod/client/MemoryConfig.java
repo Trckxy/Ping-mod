@@ -143,22 +143,36 @@ public final class MemoryConfig {
     }
 
     public static void restorePreferredRenderDistance(Minecraft client) {
+        boolean notify = false;
         try {
             if (preferredRenderDistance >= 2 && preferredRenderDistance != lastAppliedRenderDistance
                     && client.options.renderDistance().get() == lastAppliedRenderDistance) {
                 client.options.renderDistance().set(preferredRenderDistance);
-                client.options.broadcastOptions();
+                notify = true;
             }
         } catch (RuntimeException | IncompatibleClassChangeError failure) {
-            // Keep the save override if the reduced value is still live.
-            // A later disconnect or shutdown can retry, never every tick.
+            // A settings callback can throw after the new value took effect.
+            // Keep the save override only if the reduced value could still be live.
             pause(failure);
-            return;
+            try {
+                if (client.options.renderDistance().get() == lastAppliedRenderDistance) return;
+            } catch (RuntimeException | IncompatibleClassChangeError unavailable) {
+                return;
+            }
         }
+        // Local restoration is complete. A disconnected server must not leave
+        // an old override that later rewrites the user's manual selection.
         preferredRenderDistance = -1;
         lastAppliedRenderDistance = -1;
         nextCheckNanos = 0L;
         lowMemoryChecks = 0;
+        if (notify) {
+            try {
+                client.options.broadcastOptions();
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                pause(failure);
+            }
+        }
     }
 
     private static void pause(Throwable failure) {

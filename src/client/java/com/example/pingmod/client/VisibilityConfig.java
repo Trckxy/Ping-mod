@@ -59,7 +59,7 @@ public final class VisibilityConfig {
     public static void load(Minecraft client) {
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
         pendingSave = false;
-        Properties settings = ConfigFiles.readVisibility(configPath, false);
+        Properties settings = ConfigFiles.loadVisibility(configPath);
         String legacy = settings.getProperty(LEGACY_KEY, "false");
         sixFaceBlockCheckEnabled = Boolean.parseBoolean(settings.getProperty(SIX_FACE_KEY, legacy));
         blockEntityCullingEnabled = Boolean.parseBoolean(settings.getProperty(BLOCK_ENTITY_KEY, legacy));
@@ -107,7 +107,10 @@ public final class VisibilityConfig {
         if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; scheduleSave(); }
     }
     public static void setMobOcclusionEnabled(boolean value) {
-        if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; scheduleSave(); }
+        if (mobOcclusionEnabled == value) return;
+        if (value) MobOcclusionCheck.onReenabled();
+        mobOcclusionEnabled = value;
+        scheduleSave();
     }
 
     private static int renderFlags() {
@@ -193,18 +196,26 @@ public final class VisibilityConfig {
         }
     }
 
+    private static void merge(Properties properties, String key, int bit, int flags) {
+        // A retry may now see valid settings that were unreadable at startup.
+        if (((flags ^ savedFlags) & bit) != 0 || !properties.containsKey(key)) {
+            properties.setProperty(key, Boolean.toString((flags & bit) != 0));
+        }
+    }
+
     private static void save() {
         if (configPath == null) return;
-        Properties properties = ConfigFiles.readVisibility(configPath, true);
-        properties.remove(LEGACY_KEY);
-        properties.setProperty("leaf-culling", Boolean.toString(leafCullingEnabled));
-        properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
-        properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
-        properties.setProperty(CAMERA_KEY, Boolean.toString(cameraBlockCullingEnabled));
-        properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
         try {
+            Properties properties = ConfigFiles.readVisibility(configPath, true);
+            properties.remove(LEGACY_KEY);
+            int flags = preferenceFlags();
+            merge(properties, "leaf-culling", LEAVES, flags);
+            merge(properties, SIX_FACE_KEY, SIX_FACE, flags);
+            merge(properties, BLOCK_ENTITY_KEY, BLOCK_ENTITIES, flags);
+            merge(properties, CAMERA_KEY, CAMERA, flags);
+            merge(properties, MOB_KEY, MOBS, flags);
             ConfigFiles.save(configPath, properties, "Ping Mod client settings");
-            savedFlags = preferenceFlags();
+            savedFlags = flags;
             pendingSave = false;
         } catch (IOException exception) {
             pendingSave = true;

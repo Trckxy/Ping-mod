@@ -19,7 +19,18 @@ final class ConfigFiles {
         "mob-occlusion", "leaf-culling", "camera-block-culling", "section-render-cache"
     };
 
-    static Properties readVisibility(Path path, boolean beforeSave) {
+    static Properties loadVisibility(Path path) {
+        try {
+            return readVisibility(path, false);
+        } catch (IOException failure) {
+            PingMod.LOGGER.warn("Could not read visibility settings from {}.", path, failure);
+            return readBackup(path.resolveSibling(path.getFileName() + ".bak"));
+        }
+    }
+
+    // Do not replace an existing file when a temporary read error prevented
+    // us from merging settings owned by another version.
+    static Properties readVisibility(Path path, boolean beforeSave) throws IOException {
         Path backup = path.resolveSibling(path.getFileName() + ".bak");
         Properties values = read(path);
         if (values == null) return readBackup(backup);
@@ -59,7 +70,13 @@ final class ConfigFiles {
     }
 
     private static Properties readBackup(Path path) {
-        Properties values = read(path);
+        Properties values;
+        try {
+            values = read(path);
+        } catch (IOException failure) {
+            PingMod.LOGGER.warn("Could not read visibility settings backup from {}.", path, failure);
+            return new Properties();
+        }
         if (values == null) return new Properties();
         for (String key : VISIBILITY_KEYS) {
             String value = values.getProperty(key);
@@ -81,7 +98,7 @@ final class ConfigFiles {
         }
     }
 
-    private static Properties read(Path path) {
+    private static Properties read(Path path) throws IOException {
         try (var input = Files.newInputStream(path)) {
             Properties values = new Properties();
             values.load(input);
@@ -89,7 +106,9 @@ final class ConfigFiles {
             return values;
         } catch (java.nio.file.NoSuchFileException missing) {
             return null;
-        } catch (IOException | IllegalArgumentException | SecurityException | UnsupportedOperationException exception) {
+        } catch (SecurityException | UnsupportedOperationException failure) {
+            throw new IOException("Could not open " + path, failure);
+        } catch (IllegalArgumentException exception) {
             PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", path, exception);
             return null;
         }

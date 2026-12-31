@@ -36,7 +36,7 @@ abstract class MobRenderMixin {
             return !MobOcclusionCheck.isFullyOccluded(entity, cameraX, cameraY, cameraZ);
         } catch (RuntimeException | IncompatibleClassChangeError exception) {
             if (MobOcclusionCheck.disableAfterFailure()) {
-                PingMod.LOGGER.warn("Mob occlusion check failed; disabling mob occlusion for this session and rendering mobs normally.", exception);
+                PingMod.LOGGER.warn("Mob occlusion failed. Rendering mobs normally until toggled off and on.", exception);
             }
             return visible;
         }

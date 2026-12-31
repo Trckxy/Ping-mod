@@ -47,6 +47,13 @@ public final class MobOcclusionCheck {
         return true;
     }
 
+    // Only an explicit re-enable retries a failed check. World changes
+    // and ordinary cache eviction must not restart a failing render loop.
+    static void onReenabled() {
+        clearCache();
+        FAILED.set(false);
+    }
+
     public static void onEntityUntracked(Entity entity) {
         // Only touch the render cache on its owning client thread.
         if (entity instanceof Mob && Minecraft.getInstance().isSameThread()) {
@@ -73,7 +80,7 @@ public final class MobOcclusionCheck {
             updateCache(client);
         } catch (RuntimeException | IncompatibleClassChangeError failure) {
             if (disableAfterFailure()) {
-                PingMod.LOGGER.warn("Mob cache update failed. Rendering mobs normally for this session.", failure);
+                PingMod.LOGGER.warn("Mob cache update failed. Rendering mobs normally until mob occlusion is toggled off and on.", failure);
             }
         }
     }
@@ -124,7 +131,12 @@ public final class MobOcclusionCheck {
         if (cached == null || cached.hiddenFrom != null || clientTick >= cached.nextCheckTick) {
             // Even a cached hidden result must respect mounts, outlines and leashes.
             if (client.player == null || client.player.isSpectator() || mob.hasIndirectPassenger(client.player)
-                    || client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) return false;
+                    || client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) {
+                // Once visible, never resurrect the old hidden result if the
+                // exemption ends before this tick's next render pass.
+                if (cached != null) cached.hiddenFrom = null;
+                return false;
+            }
         }
         if (cached == null) {
             if (OCCLUSION_CACHE.size() >= MAX_CACHE_ENTRIES) return false;

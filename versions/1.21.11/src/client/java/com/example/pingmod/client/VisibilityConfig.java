@@ -31,13 +31,16 @@ public final class VisibilityConfig {
     private static volatile boolean spectator;
     private static volatile boolean compileOptimizationsEnabled = true;
     private static Path configPath;
+    private static Properties pendingChanges;
+    private static long retryDeadline;
 
     private VisibilityConfig() {
     }
 
     public static void load(Minecraft client) {
+        pendingChanges = null;
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod.properties");
-        Properties properties = ConfigFiles.readVisibility(configPath, false);
+        Properties properties = ConfigFiles.loadVisibility(configPath);
         String legacy = properties.getProperty(ENABLED_KEY, "false");
         sectionRenderCacheEnabled = Boolean.parseBoolean(properties.getProperty(SECTION_CACHE_KEY, legacy));
         sixFaceBlockCheckEnabled = Boolean.parseBoolean(properties.getProperty(SIX_FACE_KEY, legacy));
@@ -68,6 +71,7 @@ public final class VisibilityConfig {
     public static void updateRenderContext(boolean hasPlayer, boolean isSpectator) {
         playerPresent = hasPlayer;
         spectator = isSpectator;
+        if (pendingChanges != null && System.nanoTime() - retryDeadline >= 0) savePendingChanges();
     }
 
     public static void setEnabled(boolean value) {
@@ -82,13 +86,18 @@ public final class VisibilityConfig {
                 PingMod.LOGGER.warn("Terrain refresh failed. New settings will apply as sections rebuild.", failure);
             }
         }
-        save();
+        save(SIX_FACE_KEY, value);
     }
 
-    public static void setSectionRenderCacheEnabled(boolean value) { if (sectionRenderCacheEnabled != value) { sectionRenderCacheEnabled = value; updateCompileOptimizationFlag(); save(); } }
+    public static void setSectionRenderCacheEnabled(boolean value) { if (sectionRenderCacheEnabled != value) { sectionRenderCacheEnabled = value; updateCompileOptimizationFlag(); save(SECTION_CACHE_KEY, value); } }
     public static void setSixFaceBlockCheckEnabled(boolean value) { setEnabled(value); }
-    public static void setBlockEntityCullingEnabled(boolean value) { if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; save(); } }
-    public static void setMobOcclusionEnabled(boolean value) { if (mobOcclusionEnabled != value) { mobOcclusionEnabled = value; save(); } }
+    public static void setBlockEntityCullingEnabled(boolean value) { if (blockEntityCullingEnabled != value) { blockEntityCullingEnabled = value; save(BLOCK_ENTITY_KEY, value); } }
+    public static void setMobOcclusionEnabled(boolean value) {
+        if (mobOcclusionEnabled == value) return;
+        if (value) MobOcclusionCheck.onReenabled();
+        mobOcclusionEnabled = value;
+        save(MOB_KEY, value);
+    }
 
     public static void beginCompile(RenderSectionRegion region, SectionPos sectionPos,
                                     boolean sectionCacheEnabled, boolean sixFaceEnabled) {
@@ -220,19 +229,27 @@ public final class VisibilityConfig {
         return level.getBlockState(pos).isSolidRender();
     }
 
-    private static void save() {
+    private static void save(String key, boolean value) {
         if (configPath == null) return;
-        Properties properties = ConfigFiles.readVisibility(configPath, true);
-        properties.remove(ENABLED_KEY);
-        properties.setProperty(SECTION_CACHE_KEY, Boolean.toString(sectionRenderCacheEnabled));
-        properties.setProperty(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
-        properties.setProperty(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
-        properties.setProperty(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
+        if (pendingChanges == null) pendingChanges = new Properties();
+        pendingChanges.setProperty(key, Boolean.toString(value));
+        savePendingChanges();
+    }
 
+    private static void savePendingChanges() {
         try {
+            Properties properties = ConfigFiles.readVisibility(configPath, true);
+            properties.remove(ENABLED_KEY);
+            properties.putIfAbsent(SECTION_CACHE_KEY, Boolean.toString(sectionRenderCacheEnabled));
+            properties.putIfAbsent(SIX_FACE_KEY, Boolean.toString(sixFaceBlockCheckEnabled));
+            properties.putIfAbsent(BLOCK_ENTITY_KEY, Boolean.toString(blockEntityCullingEnabled));
+            properties.putIfAbsent(MOB_KEY, Boolean.toString(mobOcclusionEnabled));
+            properties.putAll(pendingChanges);
             ConfigFiles.save(configPath, properties, "Ping Mod client settings");
+            pendingChanges = null;
         } catch (IOException exception) {
-            PingMod.LOGGER.warn("Could not save Ping Mod settings. The selection remains active for this session.", exception);
+            retryDeadline = System.nanoTime() + 5_000_000_000L;
+            PingMod.LOGGER.warn("Could not save Carbon settings. Retrying in five seconds.", exception);
         }
     }
 
