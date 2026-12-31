@@ -50,6 +50,29 @@ class LegacyCompileTest {
         assertNull(currentRegion());
     }
 
+    @Test
+    void failedNestedCheckOnlyDisablesThatSection() throws ReflectiveOperationException {
+        var objects = new ObjenesisStd();
+        var outer = objects.newInstance(RenderSectionRegion.class);
+        var inner = objects.newInstance(RenderSectionRegion.class);
+        var section = SectionPos.of(0, 0, 0);
+        VisibilityConfig.beginCompile(outer, section, true, true);
+        try {
+            VisibilityConfig.beginCompile(inner, section, true, true);
+            try {
+                VisibilityConfig.skipCurrentCompileChecks();
+                assertFalse(VisibilityConfig.isCurrentBlockCovered());
+                assertSame(inner, currentRegion());
+            } finally {
+                VisibilityConfig.endCompile();
+            }
+            assertSame(outer, currentRegion());
+        } finally {
+            VisibilityConfig.endCompile();
+        }
+        assertNull(currentRegion());
+    }
+
     private static Object currentRegion() throws ReflectiveOperationException {
         var field = VisibilityConfig.class.getDeclaredField("COMPILE_CACHE");
         field.setAccessible(true);

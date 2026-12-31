@@ -16,7 +16,9 @@ public final class ParticleCullingConfig {
     private static final double MAX_RENDER_DISTANCE = 96.0;
     private static final double MAX_RENDER_DISTANCE_SQUARED = MAX_RENDER_DISTANCE * MAX_RENDER_DISTANCE;
 
-    private static volatile boolean enabled = false;
+    // Keep the user's preference separate from the render-thread fallback.
+    private static volatile boolean enabled;
+    private static volatile boolean active;
     private static volatile PlayerPosition playerPosition;
     private static Path configPath;
     private static final Properties settings = new Properties();
@@ -25,7 +27,7 @@ public final class ParticleCullingConfig {
     }
 
     public static void load(Minecraft client) {
-        enabled = false;
+        active = enabled = false;
         playerPosition = null;
         settings.clear();
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod-particles.properties");
@@ -40,6 +42,13 @@ public final class ParticleCullingConfig {
             settings.clear();
             PingMod.LOGGER.warn("Could not load particle settings.", exception);
         }
+        active = enabled;
+    }
+
+    private static synchronized void pauseCulling(Throwable cause) {
+        if (!active) return;
+        active = false;
+        PingMod.LOGGER.warn("Particle check failed. Rendering particles normally until toggled off and on.", cause);
     }
 
     public static boolean isEnabled() {
@@ -51,37 +60,42 @@ public final class ParticleCullingConfig {
             return;
         }
         playerPosition = null;
-        enabled = value;
+        active = enabled = value;
         save();
     }
 
     /** Refreshes player coordinates once per client tick for the particle hot path. */
     public static void updatePlayerPosition(Minecraft client) {
-        if (!enabled || client.player == null) {
+        if (!active || client.player == null) {
             playerPosition = null;
             return;
         }
-        playerPosition = new PlayerPosition(client.player.getX(), client.player.getY(), client.player.getZ());
+        try {
+            playerPosition = new PlayerPosition(client.player.getX(), client.player.getY(), client.player.getZ());
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            playerPosition = null;
+            pauseCulling(failure);
+        }
     }
 
     public static boolean shouldCull(SingleQuadParticle particle) {
-        if (!enabled) {
-            return false;
-        }
+        if (!active) return false;
         PlayerPosition position = playerPosition;
-        if (position == null) {
+        if (position == null) return false;
+        try {
+            AABB bounds = particle.getBoundingBox();
+            double dx = position.x < bounds.minX ? bounds.minX - position.x
+                : position.x > bounds.maxX ? position.x - bounds.maxX : 0.0;
+            double dy = position.y < bounds.minY ? bounds.minY - position.y
+                : position.y > bounds.maxY ? position.y - bounds.maxY : 0.0;
+            double dz = position.z < bounds.minZ ? bounds.minZ - position.z
+                : position.z > bounds.maxZ ? position.z - bounds.maxZ : 0.0;
+
+            return dx * dx + dy * dy + dz * dz > MAX_RENDER_DISTANCE_SQUARED;
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            pauseCulling(failure);
             return false;
         }
-
-        AABB bounds = particle.getBoundingBox();
-        double dx = position.x < bounds.minX ? bounds.minX - position.x
-            : position.x > bounds.maxX ? position.x - bounds.maxX : 0.0;
-        double dy = position.y < bounds.minY ? bounds.minY - position.y
-            : position.y > bounds.maxY ? position.y - bounds.maxY : 0.0;
-        double dz = position.z < bounds.minZ ? bounds.minZ - position.z
-            : position.z > bounds.maxZ ? position.z - bounds.maxZ : 0.0;
-
-        return dx * dx + dy * dy + dz * dz > MAX_RENDER_DISTANCE_SQUARED;
     }
 
     private record PlayerPosition(double x, double y, double z) {

@@ -14,6 +14,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 abstract class MobRenderMixin {
     // Wait for vanilla's section visibility check before spending the raycast budget.
     @ModifyReturnValue(
+        require = 0,
         method = "isEntityVisible(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDDFJ)Z",
         at = @At("RETURN")
     )
@@ -33,7 +34,7 @@ abstract class MobRenderMixin {
 
         try {
             return !MobOcclusionCheck.isFullyOccluded(entity, cameraX, cameraY, cameraZ);
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             if (MobOcclusionCheck.disableAfterFailure()) {
                 PingMod.LOGGER.warn("Mob occlusion check failed; disabling mob occlusion for this session and rendering mobs normally.", exception);
             }

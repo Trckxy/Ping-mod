@@ -39,7 +39,7 @@ abstract class SectionCompilerMixin {
         if (!VisibilityConfig.areCompileOptimizationsEnabled()) return;
         try {
             check.set(CoveredBlockCheck.acquire(sectionPos));
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Could not initialize covered-block checks. Using normal rendering.", exception);
             }
@@ -56,7 +56,17 @@ abstract class SectionCompilerMixin {
             @Local(ordinal = 2) BlockPos pos, @Local(ordinal = 0) BlockState state,
             @Share("covered") LocalRef<CoveredBlockCheck> check) {
         CoveredBlockCheck active = check.get();
-        return active == null ? model : active.filterLeafModel(model, pos, state);
+        if (active == null) return model;
+        // Only guard our model selection. Never retry a partially emitted mesh.
+        try {
+            return active.filterLeafModel(model, pos, state);
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            check.set(null);
+            if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {
+                PingMod.LOGGER.warn("Leaf filtering failed. Using normal models for this section.", failure);
+            }
+            return model;
+        }
     }
 
     // In 26.3 the BlockPos locals are minPos, maxPos, then the loop position.
@@ -78,7 +88,7 @@ abstract class SectionCompilerMixin {
 
         try {
             return active.isCovered(region, pos, state) ? RenderShape.INVISIBLE : shape;
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             check.set(null);
             if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Covered-block check failed. Rendering this section normally.", exception);

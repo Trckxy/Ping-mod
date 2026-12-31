@@ -29,8 +29,12 @@ abstract class SectionCompilerMixin {
     ) {
         // Use one snapshot for the whole section, including recursive compiles.
         try {
-            VisibilityConfig.beginCompile(region, sectionPos,
-                VisibilityConfig.isSectionRenderCacheEnabled(), VisibilityConfig.isSixFaceBlockCheckEnabled());
+            try {
+                VisibilityConfig.beginCompile(region, sectionPos,
+                    VisibilityConfig.isSectionRenderCacheEnabled(), VisibilityConfig.isSixFaceBlockCheckEnabled());
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                pingmod$skipChecks(failure);
+            }
             return original.call(sectionPos, region, vertexSorting, builders);
         } finally {
             VisibilityConfig.endCompile();
@@ -47,20 +51,25 @@ abstract class SectionCompilerMixin {
     )
     private RenderShape pingmod$avoidCoveredModelCollection(BlockState state) {
         RenderShape renderShape = state.getRenderShape();
-        if (renderShape != RenderShape.MODEL || !state.isSolidRender()) {
+        if (renderShape != RenderShape.MODEL) {
             return renderShape;
         }
 
         try {
-            if (VisibilityConfig.isCurrentBlockCovered()) {
+            if (VisibilityConfig.isCurrentBlockCovered(state)) {
                 return RenderShape.INVISIBLE;
             }
-        } catch (RuntimeException exception) {
-            if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {
-                PingMod.LOGGER.warn("Covered-block check failed; rendering blocks normally as a fallback.", exception);
-            }
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            pingmod$skipChecks(failure);
         }
         return renderShape;
+    }
+
+    private static void pingmod$skipChecks(Throwable failure) {
+        VisibilityConfig.skipCurrentCompileChecks();
+        if (WARNED_ABOUT_VISIBILITY_FAILURE.compareAndSet(false, true)) {
+            PingMod.LOGGER.warn("Section check failed. Using normal rendering for this section.", failure);
+        }
     }
 
     @Redirect(
@@ -68,7 +77,8 @@ abstract class SectionCompilerMixin {
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"
-        )
+        ),
+        require = 0
     )
     private BlockState pingmod$reusePrefetchedBlockState(RenderSectionRegion region, BlockPos pos) {
         return VisibilityConfig.getCompileBlockState(region, pos);

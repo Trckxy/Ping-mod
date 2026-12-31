@@ -61,7 +61,7 @@ abstract class CameraBlockCullingMixin {
                 }
                 pingmod$active = true;
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | IncompatibleClassChangeError e) {
             pingmod$disableCulling(e);
         }
         return sections;
@@ -85,7 +85,7 @@ abstract class CameraBlockCullingMixin {
             if (pingmod$culling.hasBarriers() && pingmod$culling.hidden(section.getBoundingBox())) {
                 return PINGMOD_NO_LAYERS;
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | IncompatibleClassChangeError e) {
             pingmod$disableCulling(e);
         }
         // Vanilla iterates the same three layers without writing the array.
@@ -101,14 +101,14 @@ abstract class CameraBlockCullingMixin {
         }
         try {
             return CameraBlockCulling.drawLayers(mesh);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | IncompatibleClassChangeError e) {
             pingmod$disableCulling(e);
             return pingmod$passLayers;
         }
     }
 
     @Unique
-    private void pingmod$disableCulling(RuntimeException error) {
+    private void pingmod$disableCulling(Throwable error) {
         pingmod$active = false;
         pingmod$retryAt = Util.getMillis() + PINGMOD_RETRY_MS;
         if (!pingmod$warned) {

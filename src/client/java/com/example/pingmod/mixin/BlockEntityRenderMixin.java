@@ -19,6 +19,7 @@ abstract class BlockEntityRenderMixin {
     // Extend the existing decision, before state allocation. Keep vanilla's
     // distance rejection and avoid a cancellable callback per block entity.
     @ModifyExpressionValue(
+        require = 0,
         method = "tryExtractRenderState(Lnet/minecraft/world/level/block/entity/BlockEntity;FLnet/minecraft/client/renderer/feature/ModelFeatureRenderer$CrumblingOverlay;Z)Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderer;shouldRender(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/phys/Vec3;)Z")
     )
@@ -34,7 +35,7 @@ abstract class BlockEntityRenderMixin {
         }
         try {
             return !BlockEntityOcclusionCheck.isFullyOccluded(blockEntity);
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             BlockEntityOcclusionCheck.pauseAfterFailure();
             if (WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Covered block-entity check failed; rendering block entities normally as a fallback.", exception);

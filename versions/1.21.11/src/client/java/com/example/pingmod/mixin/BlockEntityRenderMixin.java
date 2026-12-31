@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class BlockEntityRenderMixin {
     private static final AtomicBoolean WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE = new AtomicBoolean();
 
-    @Inject(method = "tryExtractRenderState", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "tryExtractRenderState", require = 0, at = @At("HEAD"), cancellable = true)
     private void pingmod$hideCoveredBlockEntities(
         BlockEntity blockEntity,
         float tickProgress,
@@ -33,7 +33,7 @@ abstract class BlockEntityRenderMixin {
             if (BlockEntityOcclusionCheck.isFullyOccluded(blockEntity)) {
                 cir.setReturnValue(null);
             }
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             BlockEntityOcclusionCheck.pauseAfterFailure();
             if (WARNED_ABOUT_BLOCK_ENTITY_VISIBILITY_FAILURE.compareAndSet(false, true)) {
                 PingMod.LOGGER.warn("Covered block-entity check failed; rendering block entities normally as a fallback.", exception);

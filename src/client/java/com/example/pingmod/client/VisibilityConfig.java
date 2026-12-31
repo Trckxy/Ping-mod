@@ -144,10 +144,9 @@ public final class VisibilityConfig {
         if (!force && sectionRefresh != null) {
             try {
                 if (sectionRefresh.advance(client)) sectionRefresh = null;
-            } catch (RuntimeException exception) {
-                sectionRefresh = null;
-                PingMod.LOGGER.warn("Could not refresh changed sections. Rebuilding terrain.", exception);
-                client.levelExtractor.allChanged();
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                PingMod.LOGGER.warn("Section scan failed. Requesting a terrain refresh.", failure);
+                refreshTerrain(client);
             }
         }
     }
@@ -166,17 +165,32 @@ public final class VisibilityConfig {
         // Sodium owns its terrain updates. For vanilla, preserve the current
         // view and spread only the affected mesh rebuilds across client ticks.
         if (!SODIUM) {
-            boolean solids = (changed & SIX_FACE) != 0;
-            boolean leaves = (changed & LEAVES) != 0 && client.options.cutoutLeaves().get();
-            if (!solids && !leaves) return;
-            var view = client.levelRenderer.viewArea();
-            if (view != null && view.getCameraSectionPos() != null) {
-                sectionRefresh = new SectionRefresh(view, solids, leaves, sectionRefresh);
-                return;
+            try {
+                boolean solids = (changed & SIX_FACE) != 0;
+                boolean leaves = (changed & LEAVES) != 0 && client.options.cutoutLeaves().get();
+                if (!solids && !leaves) return;
+                var view = client.levelRenderer.viewArea();
+                if (view != null && view.getCameraSectionPos() != null) {
+                    sectionRefresh = new SectionRefresh(view, solids, leaves, sectionRefresh);
+                    return;
+                }
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                PingMod.LOGGER.warn("Could not start section scan. Requesting a terrain refresh.", failure);
             }
         }
+        refreshTerrain(client);
+    }
+
+    private static void refreshTerrain(Minecraft client) {
+        // A world can disappear while the options screen is closing. Drop
+        // the scan before calling the renderer, including on failure.
         sectionRefresh = null;
-        client.levelExtractor.allChanged();
+        if (client.level == null || client.levelExtractor == null) return;
+        try {
+            client.levelExtractor.allChanged();
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            PingMod.LOGGER.warn("Terrain refresh failed. Settings will apply as sections rebuild.", failure);
+        }
     }
 
     private static void save() {

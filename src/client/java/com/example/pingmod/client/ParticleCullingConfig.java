@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
+import com.example.pingmod.PingMod;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.SingleQuadParticle;
@@ -16,7 +17,9 @@ public final class ParticleCullingConfig {
     private static int distanceChunks = 6;
     private static volatile double distanceSquared = 9216.0;
 
-    private static volatile boolean enabled = false;
+    // Keep the user's preference separate from the render-thread fallback.
+    private static volatile boolean enabled;
+    private static volatile boolean active;
     private static Path configPath;
     private static boolean pendingSave;
     private static long saveDeadline;
@@ -29,7 +32,7 @@ public final class ParticleCullingConfig {
     }
 
     public static void load(Minecraft client) {
-        enabled = false;
+        active = enabled = false;
         pendingSave = false;
         applyDistance(6);
         configPath = client.gameDirectory.toPath().resolve("config").resolve("pingmod-particles.properties");
@@ -46,6 +49,13 @@ public final class ParticleCullingConfig {
         } catch (IOException | IllegalArgumentException exception) {
             enabled = false;
         }
+        active = enabled;
+    }
+
+    private static synchronized void pauseCulling(Throwable cause) {
+        if (!active) return;
+        active = false;
+        PingMod.LOGGER.warn("Particle check failed. Rendering particles normally until toggled off and on.", cause);
     }
 
     public static boolean isEnabled() {
@@ -56,7 +66,7 @@ public final class ParticleCullingConfig {
         if (enabled == value) {
             return;
         }
-        enabled = value;
+        active = enabled = value;
         save();
     }
 
@@ -82,8 +92,14 @@ public final class ParticleCullingConfig {
 
     // The render camera can move independently of the player, even between ticks.
     public static boolean shouldCull(SingleQuadParticle particle, Camera camera) {
-        return enabled && camera.isInitialized()
-            && particle.getBoundingBox().distanceToSqr(camera.position()) > distanceSquared;
+        if (!active || camera == null) return false;
+        try {
+            return camera.isInitialized()
+                && particle.getBoundingBox().distanceToSqr(camera.position()) > distanceSquared;
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            pauseCulling(failure);
+            return false;
+        }
     }
 
     private static void save() {

@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 /** Heap usage reporting and optional adaptive render distance. */
 public final class MemoryConfig {
     private static boolean adaptiveRenderDistanceEnabled;
+    private static boolean paused;
     private static long nextCheckNanos;
     private static int lowMemoryChecks;
     private static int preferredRenderDistance = -1;
@@ -23,6 +24,7 @@ public final class MemoryConfig {
 
     public static void load(Minecraft client) {
         pendingSave = false;
+        paused = false;
         Path configDir = client.gameDirectory.toPath().resolve("config");
         configPath = configDir.resolve("pingmod-memory.properties");
         if (Files.exists(configPath)) {
@@ -60,6 +62,7 @@ public final class MemoryConfig {
     public static void setAdaptiveRenderDistanceEnabled(boolean value) {
         if (adaptiveRenderDistanceEnabled != value) {
             adaptiveRenderDistanceEnabled = value;
+            paused = false;
             nextCheckNanos = 0L;
             lowMemoryChecks = 0;
             if (!value && lastAppliedRenderDistance >= 0) {
@@ -71,6 +74,7 @@ public final class MemoryConfig {
 
     /** Optional heap-pressure safeguard; it never resizes the Java heap. */
     public static void updateAdaptiveRenderDistance(Minecraft client) {
+        if (paused) return;
         if (!adaptiveRenderDistanceEnabled || client.player == null || client.level == null) {
             // Restore the user's preferred distance when the feature is disabled
             // OR when they leave a world. Do not leave the reduced distance active
@@ -84,6 +88,15 @@ public final class MemoryConfig {
         if (lastAppliedRenderDistance >= 0 && now - nextCheckNanos < 0) return;
         nextCheckNanos = now + 10_000_000_000L;
 
+        try {
+            sampleDistance(client);
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            pause(failure);
+            restorePreferredRenderDistance(client);
+        }
+    }
+
+    private static void sampleDistance(Minecraft client) {
         int current = client.options.renderDistance().get();
         if (current != lastAppliedRenderDistance) {
             boolean manualChange = lastAppliedRenderDistance >= 0;
@@ -111,7 +124,14 @@ public final class MemoryConfig {
 
         if (next != current) {
             lastAppliedRenderDistance = next;
-            client.options.renderDistance().set(next);
+            try {
+                client.options.renderDistance().set(next);
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                // Some option handlers throw before applying the change, others
+                // after. Preserve the previous reduced value in the first case.
+                if (client.options.renderDistance().get() == current) lastAppliedRenderDistance = current;
+                throw failure;
+            }
             client.options.broadcastOptions();
         }
     }
@@ -123,15 +143,28 @@ public final class MemoryConfig {
     }
 
     public static void restorePreferredRenderDistance(Minecraft client) {
-        if (preferredRenderDistance >= 2 && preferredRenderDistance != lastAppliedRenderDistance
-                && client.options.renderDistance().get() == lastAppliedRenderDistance) {
-            client.options.renderDistance().set(preferredRenderDistance);
-            client.options.broadcastOptions();
+        try {
+            if (preferredRenderDistance >= 2 && preferredRenderDistance != lastAppliedRenderDistance
+                    && client.options.renderDistance().get() == lastAppliedRenderDistance) {
+                client.options.renderDistance().set(preferredRenderDistance);
+                client.options.broadcastOptions();
+            }
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            // Keep the save override if the reduced value is still live.
+            // A later disconnect or shutdown can retry, never every tick.
+            pause(failure);
+            return;
         }
         preferredRenderDistance = -1;
         lastAppliedRenderDistance = -1;
         nextCheckNanos = 0L;
         lowMemoryChecks = 0;
+    }
+
+    private static void pause(Throwable failure) {
+        if (paused) return;
+        paused = true;
+        PingMod.LOGGER.warn("Automatic render distance paused after an option update failed.", failure);
     }
 
     public static void flushPendingSave(boolean force) {

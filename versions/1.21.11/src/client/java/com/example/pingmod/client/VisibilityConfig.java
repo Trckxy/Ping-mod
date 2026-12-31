@@ -75,8 +75,12 @@ public final class VisibilityConfig {
         sixFaceBlockCheckEnabled = value;
         updateCompileOptimizationFlag();
         Minecraft client = Minecraft.getInstance();
-        if (client.levelRenderer != null) {
-            client.levelRenderer.allChanged();
+        if (client.level != null && client.levelRenderer != null) {
+            try {
+                client.levelRenderer.allChanged();
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                PingMod.LOGGER.warn("Terrain refresh failed. New settings will apply as sections rebuild.", failure);
+            }
         }
         save();
     }
@@ -103,6 +107,15 @@ public final class VisibilityConfig {
             COMPILE_CACHE.set(cache);
         }
         cache.begin(region, sectionPos, sectionCacheEnabled, sixFaceEnabled);
+    }
+
+    // Leave the parent on the stack until the compiler's finally block.
+    public static void skipCurrentCompileChecks() {
+        CompileCache cache = COMPILE_CACHE.get();
+        if (cache == null) return;
+        cache.stateCacheEnabled = false;
+        cache.sixFaceEnabled = false;
+        cache.hasCurrentPos = false;
     }
 
     public static void endCompile() {
@@ -136,9 +149,14 @@ public final class VisibilityConfig {
     }
 
     public static boolean isCurrentBlockCovered() {
+        return isCurrentBlockCovered(null);
+    }
+
+    public static boolean isCurrentBlockCovered(BlockState state) {
         CompileCache cache = COMPILE_CACHE.get();
         return cache != null && cache.active && cache.sixFaceEnabled && cache.hasCurrentPos
-            && cache.region != null && isFullyOccluded(cache.region, cache.currentPos);
+            && cache.region != null && (state == null || state.isSolidRender())
+            && isFullyOccluded(cache.region, cache.currentPos);
     }
 
     public static boolean isFullyOccluded(BlockAndTintGetter level, BlockPos pos) {

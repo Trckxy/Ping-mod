@@ -3,6 +3,7 @@ package com.example.pingmod.client;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.example.pingmod.PingMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -68,6 +69,16 @@ public final class MobOcclusionCheck {
     /** Updates shared world/tick context once, outside the per-entity render hot path. */
     public static void updateContext(Minecraft client) {
         if (FAILED.get()) return;
+        try {
+            updateCache(client);
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            if (disableAfterFailure()) {
+                PingMod.LOGGER.warn("Mob cache update failed. Rendering mobs normally for this session.", failure);
+            }
+        }
+    }
+
+    private static void updateCache(Minecraft client) {
         Level level = client.level;
         if (client.player == null || client.player.isSpectator() || level == null) {
             if (cachedLevel != null) clearCache();

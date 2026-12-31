@@ -19,11 +19,13 @@ class ParticlePassTest {
     private static final class Probe extends SingleQuadParticle {
         int drawn;
         int inspected;
+        boolean broken;
 
         private Probe() { super(null, 0, 0, 0, null); }
         @Override protected Layer getLayer() { return null; }
         @Override public AABB getBoundingBox() {
             inspected++;
+            if (broken) throw new IllegalStateException("Unavailable modded particle bounds");
             return super.getBoundingBox();
         }
         @Override public void extract(QuadParticleRenderState state, Camera camera, float partialTick) {
@@ -79,6 +81,21 @@ class ParticlePassTest {
             assertEquals(3, particle.drawn);
             assertEquals(2, particle.inspected);
             assertSame(particle, particles.getFirst());
+
+            // A modded bounds lookup can fail even though vanilla can draw it.
+            ParticleCullingConfig.setEnabled(true);
+            particle.broken = true;
+            group.extractRenderState(frustum, view, 0);
+            group.extractRenderState(frustum, view, 0);
+            assertEquals(5, particle.drawn);
+            assertEquals(3, particle.inspected);
+            assertTrue(ParticleCullingConfig.isEnabled());
+            particle.broken = false;
+            ParticleCullingConfig.setEnabled(false);
+            ParticleCullingConfig.setEnabled(true);
+            group.extractRenderState(frustum, view, 0);
+            assertEquals(5, particle.drawn);
+            assertEquals(4, particle.inspected);
         } finally {
             ParticleCullingConfig.setDistanceChunks(chunks);
             ParticleCullingConfig.setEnabled(saved);

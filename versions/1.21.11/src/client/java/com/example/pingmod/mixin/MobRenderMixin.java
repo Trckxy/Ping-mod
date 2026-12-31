@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(EntityRenderDispatcher.class)
 abstract class MobRenderMixin {
     @Inject(
+        require = 0,
         method = "shouldRender(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/client/renderer/culling/Frustum;DDD)Z",
         at = @At("RETURN"),
         cancellable = true
@@ -34,7 +35,7 @@ abstract class MobRenderMixin {
             if (MobOcclusionCheck.isFullyOccluded(entity, cameraX, cameraY, cameraZ)) {
                 cir.setReturnValue(false);
             }
-        } catch (RuntimeException exception) {
+        } catch (RuntimeException | IncompatibleClassChangeError exception) {
             if (MobOcclusionCheck.disableAfterFailure()) {
                 PingMod.LOGGER.warn("Mob occlusion failed. Rendering mobs normally for this session.", exception);
             }
