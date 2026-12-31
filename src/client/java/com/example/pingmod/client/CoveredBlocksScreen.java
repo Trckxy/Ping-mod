@@ -33,7 +33,7 @@ public final class CoveredBlocksScreen extends Screen {
  private String cachedDescription;
  private int cachedDescriptionWidth=-1;
  private List<net.minecraft.util.FormattedCharSequence> descriptionLines=List.of();
- private static final Component SCREEN_TITLE=Component.literal("PING MOD SETTINGS");
+ private static final Component SCREEN_TITLE=Component.translatable("options.pingmod.menuTitle");
  private static final Component BLOCK_HEADER=Component.literal("BLOCK");
  private static final Component PARTICLE_HEADER=Component.literal("PARTICLES");
  private static final Component MODS_HEADER=Component.literal("MODS");

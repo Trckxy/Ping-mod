@@ -45,7 +45,7 @@ abstract class VideoSettingsScreenMixin {
             VisibilityConfig::setMobOcclusionEnabled
         );
 
-        list.addSmall(List.of(new StringWidget(310, 20, Component.literal("Ping Mod"), Minecraft.getInstance().font)));
+        list.addSmall(List.of(new StringWidget(310, 20, Component.translatable("options.pingmod.sodiumPage"), Minecraft.getInstance().font)));
         OptionInstance<Boolean> leafOption = OptionInstance.createBoolean(
             "Leaf Culling",
             VisibilityConfig.isLeafCullingEnabled(),

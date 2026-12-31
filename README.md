@@ -1,66 +1,49 @@
-# Ping Mod
+# Carbon 2.0
 
-A Java Fabric client mod for Minecraft 26.3.
+Carbon is a Fabric client mod for Minecraft. It skips rendering work on hidden blocks, block entities, mobs and distant particles. The main build targets **Minecraft 26.3**. There is a separate build for **1.21.11**.
 
-## Graphics API support
+## Install
 
-Minecraft 26.3 includes its own experimental Vulkan renderer alongside OpenGL. Ping Mod uses Minecraft's rendering APIs and does not ship a separate renderer or replace either graphics backend. On 26.3, choose **Options → Video Settings → Graphics API** and select **Prefer Vulkan (Experimental)** or **Prefer OpenGL**; Ping Mod's visibility and particle-culling features are intended to work with either backend. The mod does not force a graphics API. Compatibility should still be checked in-game on both settings before treating Vulkan support as fully verified.
+1. Choose the JAR that matches your Minecraft version. Install Fabric Loader and the matching Fabric API.
+2. Close Minecraft. Replace any previous Carbon or Ping Mod JAR in your instance's `mods` folder. Keep only one copy. Carbon keeps the `pingmod` ID and existing configuration files.
+3. Start Minecraft and select **Carbon** on the title screen. Choose which optimizations to enable. Carbon's culling switches start off on a fresh install.
 
-The separate Minecraft 1.21.11 project remains OpenGL-only; it does not add Vulkan support or Vulkan-specific dependencies.
+| Minecraft | JAR | Java | Fabric Loader used for builds | Fabric API used for builds |
+| --- | --- | --- | --- | --- |
+| 26.3 | `ping-mod-26.3-2.0+26.3.jar` | 25 | 0.20.1 | 0.170.0+26.3 |
+| 1.21.11 | `ping-mod-1.21.11-2.0+1.21.11.jar` | 21 | 0.20.1 | 0.141.6+1.21.11 |
 
-## Rendering optimizations
+## Minecraft 26.3
 
-During chunk rendering, a block model is omitted only when full solid blocks enclose it on all six sides. If any side is open, the block remains visible from that side. Glass and other non-solid blocks do not count as covers. This block optimization also works in spectator mode. Fully enclosed block entities are skipped, and mobs fully hidden behind solid blocks are skipped in normal play while remaining visible in spectator mode.
+Use **Carbon** for the full settings screen. Rendering options are also available in **Options → Video Settings**. Sodium users can open the Carbon page in Sodium's settings.
 
-**Particle culling:** single-quad particles more than 96 blocks from the camera are skipped during render-state extraction. Particle ticking and simulation continue, so distant effects are not frozen or deleted. Vanilla frustum culling still applies. The option can be toggled in Ping Mod's settings or Sodium's mod options when Sodium is installed. It is enabled by default and stored separately in `config/pingmod-particles.properties`.
+| Setting | What it does |
+| --- | --- |
+| Six-Face Block Check | Skips a solid block model when all six neighbors are solid. Glass and leaves leave an opening. |
+| Camera Block Culling | Skips drawing terrain sections hidden behind nearby solid terrain. Experimental. |
+| Leaf Culling | Hides shared faces between adjacent leaves. Opaque leaves already hide those faces. |
+| Block Entity Culling | Skips fully enclosed block entities. Keeps breaking overlays visible. |
+| Mob Occlusion | Checks stationary mobs against solid blocks from the camera. Spectators keep seeing mobs. |
+| Cull distant particles | Skips distant single-quad particles while simulation continues. The default cutoff is 6 chunks (96 blocks). Set 1–128 chunks in vanilla Video Settings. |
+| Automatic Render Distance | Samples heap usage every 10 seconds. At 85% or higher, targets two chunks below your preferred distance, with a minimum of two. Restores one chunk after three consecutive samples below 65%. Off by default. |
 
-The covered-block setting remains available in **Options → Video Settings** and is saved in `config/pingmod.properties`.
+With Sodium installed, Carbon disables Six-Face Block Check and Camera Block Culling. It keeps your preferences for when you remove Sodium.
 
-## Performance work
+The 26.3 JAR bundles Lithium 0.26.4. The **Entity Optimizations** switch controls Lithium's AI group. Restart Minecraft after changing it. Carbon uses Minecraft's selected graphics backend. Vulkan compatibility still needs in-game testing.
 
-The section compiler reuses block-state reads within each section build and avoids repeated cache-index calculations. Visibility checks are reused for the current block, block-entity visibility is cached within a game tick, and mob occlusion results are cached with age and movement invalidation. Version 2.0 includes the responsive settings-menu layout and updated rounded controls alongside the existing rendering optimizations. Performance impact varies by scene and hardware; FPS improvements must be measured in-game rather than assumed.
+## Minecraft 1.21.11
 
-All optimizations retain normal rendering as a fallback if visibility checks fail.
+The separate build offers Section Render Cache, Six-Face Block Check, Block Entity Culling, Mob Occlusion and a fixed 96-block particle cutoff measured from the player. It bundles Lithium, Cloth Config and ImmediatelyFast. The 26.3 settings table applies only to 26.3.
 
-## Requirements
+## Settings and troubleshooting
 
-- JDK 25
-- IntelliJ IDEA or another Java IDE with Gradle support
+- `config/pingmod.properties` holds visibility settings. Both builds share it. Carbon uses the `.bak` copy to recover damaged settings when possible.
+- `config/pingmod-particles.properties` holds the particle switch and the 26.3 distance preference.
+- `config/pingmod-memory.properties` holds the 26.3 automatic render distance switch.
+- `config/lithium.properties` holds Lithium settings.
 
-## Build
+If geometry disappears, disable Camera Block Culling first on 26.3. Then try Six-Face Block Check and Leaf Culling separately. For a stutter comparison, repeat the same route after chunks finish loading. Keep render distance and other mods fixed. Compare the 1% and 0.1% low FPS across several runs.
 
-On Windows, run `gradlew.bat build`. On macOS/Linux, run `./gradlew build`.
+## Build from source
 
-The built mod jar will be `build/libs/ping-mod-26.3-2.0.jar`.
-
-## Project details
-
-- Mod version: 2.0
-- Mod ID: `pingmod`
-- Minecraft: 26.3
-- Fabric Loader: 0.20.1
-- Fabric API: 0.168.0+26.3
-- Java: 25
-
-## Settings menu
-
-Version 2.0 includes a responsive settings screen designed to adapt to Minecraft's scaled GUI dimensions, with rounded controls and a separate description panel. Existing visibility and particle-culling toggles remain available.
-
-## Adaptive memory management
-
-Ping Mod samples Java heap pressure every 10 seconds. When usage reaches the configured high-water mark, it lowers render distance by two chunks (down to a minimum of six). When usage falls below the low-water mark, it restores the player's preferred distance one chunk at a time. The feature respects manual render-distance changes and restores the preferred value when leaving a world.
-
-Settings are stored in `config/pingmod-memory.properties`:
-
-- `adaptive-render-distance=true` enables or disables automatic adjustment.
-- `high-heap-percent=85` sets the pressure threshold (50–95).
-- `low-heap-percent=65` sets the recovery threshold (30 to at least 5 points below the high threshold).
-
-This reduces client chunk demand; it does not change the launcher's JVM maximum heap. Multiplayer server TPS remains controlled by the server. Ping Mod's client-side optimizations can help local frame pacing and loading, but cannot speed up a remote server's simulation.
-
-
-## Bundled optimizations
-
-- **Lithium 0.26.4 (Minecraft 26.3 / Fabric):** game-logic optimizations. The Ping Mod settings shortcut controls only Lithium's entity-AI optimization group; changes to that group require a restart.
-
-Lithium is the sole bundled mod dependency. Cloth Config, FerriteCore, ImmediatelyFast and ModernFix are not bundled. Compatibility with separately installed mods should be tested in-game.
+Use Gradle 9.8.2, as in GitHub Actions. For 26.3, run `gradle build` from the repository root with JDK 25. The output is in `build/libs/`. The 1.21.11 project lives under `versions/1.21.11/`. Use the gameplay JAR listed above and skip the sources JAR.

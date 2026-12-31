@@ -51,7 +51,7 @@ public final class CoveredBlocksScreen extends Screen {
   position(doneButton,bx,doneY,bw,row);
   rounded(g,x,y,w,h,0xD0181818);rounded(g,descX,y+12,descW,h-24,0xE0101010);
   super.render(g,mx,my,pt);
-  g.drawCenteredString(font,Component.literal("PING MOD SETTINGS"),x+w/2,y+16,0xFFFF5555);
+  g.drawCenteredString(font,Component.translatable("options.pingmod.menuTitle"),x+w/2,y+16,0xFFFF5555);
   g.enableScissor(x+10,y+38,descX-8,doneY-8);
   drawHeader(g,"BLOCK",bx,by-sy,bw,headH,blockAnim,mx,my);
   drawHeader(g,"PARTICLES",bx,py-sy,bw,headH,particleAnim,mx,my);

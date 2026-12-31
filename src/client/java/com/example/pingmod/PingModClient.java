@@ -112,7 +112,7 @@ public class PingModClient implements ClientModInitializer {
             }
 
             if (optionsButton == null || quitButton == null) {
-                PingMod.LOGGER.warn("Could not place the HCB title-screen button; vanilla buttons were not found.");
+                PingMod.LOGGER.warn("Could not place the Carbon title-screen button because the vanilla buttons were missing.");
                 return;
             }
 
@@ -131,6 +131,6 @@ public class PingModClient implements ClientModInitializer {
             );
         });
 
-        PingMod.LOGGER.info("Ping Mod client initialized");
+        PingMod.LOGGER.info("Carbon client initialized");
     }
 }

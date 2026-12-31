@@ -1,7 +1,7 @@
 {
-  "options.pingmod.sodiumPage": "Ping Mod",
-  "options.pingmod.titleScreenButton": "HCB",
-  "options.pingmod.menuTitle": "Ping Mod Settings",
+  "options.pingmod.sodiumPage": "Carbon",
+  "options.pingmod.titleScreenButton": "Carbon",
+  "options.pingmod.menuTitle": "Carbon Settings",
   "options.pingmod.particleCulling": "Cull distant particles",
   "options.pingmod.particleCulling.tooltip": "Skip rendering single-quad particles beyond the configured Particle Distance (default 6 chunks). Particle simulation continues.",
   "options.pingmod.particleCulling.on": "Cull distant particles: ON",

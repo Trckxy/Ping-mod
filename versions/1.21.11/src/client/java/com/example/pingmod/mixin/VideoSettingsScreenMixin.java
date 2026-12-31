@@ -49,7 +49,7 @@ abstract class VideoSettingsScreenMixin {
             ParticleCullingConfig.isEnabled(),
             ParticleCullingConfig::setEnabled
         );
-        list.addSmall(List.of(new StringWidget(310, 20, Component.literal("Ping Mod"), Minecraft.getInstance().font)));
+        list.addSmall(List.of(new StringWidget(310, 20, Component.translatable("options.pingmod.sodiumPage"), Minecraft.getInstance().font)));
         list.addSmall(sectionCacheOption, sixFaceOption);
         list.addSmall(blockEntityOption, mobOption);
         list.addSmall(particleOption);
