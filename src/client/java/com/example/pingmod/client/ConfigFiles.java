@@ -82,19 +82,30 @@ final class ConfigFiles {
     }
 
     private static Properties read(Path path) {
-        if (Files.notExists(path)) return null;
         try (var input = Files.newInputStream(path)) {
             Properties values = new Properties();
             values.load(input);
             removeObsoleteKey(values);
             return values;
-        } catch (IOException | IllegalArgumentException exception) {
+        } catch (java.nio.file.NoSuchFileException missing) {
+            return null;
+        } catch (IOException | IllegalArgumentException | SecurityException | UnsupportedOperationException exception) {
             PingMod.LOGGER.warn("Could not read Ping Mod settings from {}.", path, exception);
             return null;
         }
     }
 
     static void save(Path path, Properties values, String comment) throws IOException {
+        try {
+            writeAtomically(path, values, comment);
+        } catch (SecurityException | UnsupportedOperationException failure) {
+            // Read-only providers can throw an unchecked exception. Let the
+            // normal failed-save handler keep settings in memory.
+            throw new IOException("Could not write " + path, failure);
+        }
+    }
+
+    private static void writeAtomically(Path path, Properties values, String comment) throws IOException {
         Files.createDirectories(path.getParent());
         Path temp = Files.createTempFile(path.getParent(), path.getFileName().toString(), ".tmp");
         try {

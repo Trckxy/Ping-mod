@@ -69,17 +69,23 @@ public final class PingModClient implements ClientModInitializer {
 
             int centerX = scaledWidth / 2;
             int buttonY = optionsButton.getY();
+            // Other title-screen mods can expose a read-only widget list.
+            // Do not move vanilla buttons unless the shortcut was accepted.
+            try {
+                if (!Screens.getButtons(screen).add(
+                    Button.builder(Component.translatable("options.pingmod.titleScreenButton"),
+                        button -> clientInstance.setScreen(new CoveredBlocksScreen(screen)))
+                        .bounds(centerX - 27, buttonY, 56, optionsButton.getHeight())
+                        .build()
+                )) return;
+            } catch (RuntimeException | IncompatibleClassChangeError failure) {
+                PingMod.LOGGER.warn("Carbon title-screen shortcut unavailable. Leaving the menu layout unchanged.", failure);
+                return;
+            }
             optionsButton.setWidth(70);
             optionsButton.setX(centerX - 100);
             quitButton.setWidth(68);
             quitButton.setX(centerX + 32);
-
-            Screens.getButtons(screen).add(
-                Button.builder(Component.translatable("options.pingmod.titleScreenButton"),
-                    button -> clientInstance.setScreen(new CoveredBlocksScreen(screen)))
-                    .bounds(centerX - 27, buttonY, 56, optionsButton.getHeight())
-                    .build()
-            );
         });
 
         PingMod.LOGGER.info("Carbon client initialized");

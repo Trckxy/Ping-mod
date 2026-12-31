@@ -1,5 +1,6 @@
 package com.example.pingmod.client;
 
+import com.example.pingmod.PingMod;
 import net.caffeinemc.mods.sodium.api.config.ConfigEntryPoint;
 import net.caffeinemc.mods.sodium.api.config.structure.ConfigBuilder;
 import net.minecraft.network.chat.Component;
@@ -8,6 +9,14 @@ import net.minecraft.resources.Identifier;
 public final class PingModSodiumConfig implements ConfigEntryPoint {
     @Override
     public void registerConfigLate(ConfigBuilder builder) {
+        try {
+            addCarbonPage(builder);
+        } catch (RuntimeException | IncompatibleClassChangeError | NoClassDefFoundError failure) {
+            PingMod.LOGGER.warn("Could not add the Carbon page to Sodium. Use the title-screen settings instead.", failure);
+        }
+    }
+
+    private static void addCarbonPage(ConfigBuilder builder) {
         builder.registerOwnModOptions()
             .addPage(builder.createOptionPage()
                 .setName(Component.translatable("options.pingmod.sodiumPage"))

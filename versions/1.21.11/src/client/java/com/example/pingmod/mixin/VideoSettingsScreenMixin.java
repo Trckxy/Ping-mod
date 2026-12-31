@@ -1,5 +1,6 @@
 package com.example.pingmod.mixin;
 
+import com.example.pingmod.PingMod;
 import com.example.pingmod.client.VisibilityConfig;
 import com.example.pingmod.client.ParticleCullingConfig;
 import com.example.pingmod.mixin.accessor.OptionsSubScreenAccessor;
@@ -17,8 +18,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(VideoSettingsScreen.class)
 abstract class VideoSettingsScreenMixin {
-    @Inject(method = "addOptions", at = @At("TAIL"))
+    @Inject(method = "addOptions", require = 0, at = @At("TAIL"))
     private void pingmod$addCoveredBlocksOption(CallbackInfo ci) {
+        try {
+            pingmod$appendOptions();
+        } catch (RuntimeException | IncompatibleClassChangeError failure) {
+            PingMod.LOGGER.warn("Could not add Carbon video settings. Use the title-screen settings instead.", failure);
+        }
+    }
+
+    private void pingmod$appendOptions() {
         OptionsList list = ((OptionsSubScreenAccessor) (Object) this).pingmod$getList();
         if (list == null) {
             return;

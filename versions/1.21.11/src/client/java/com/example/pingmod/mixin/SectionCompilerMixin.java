@@ -4,7 +4,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.example.pingmod.PingMod;
 import com.example.pingmod.client.VisibilityConfig;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
@@ -41,7 +43,9 @@ abstract class SectionCompilerMixin {
         }
     }
 
-    @Redirect(
+    // Indigo redirects getRenderShape. Filter its result without competing
+    // for the call or invoking either renderer a second time.
+    @ModifyExpressionValue(
         method = "compile",
         at = @At(
             value = "INVOKE",
@@ -49,8 +53,8 @@ abstract class SectionCompilerMixin {
         ),
         require = 0
     )
-    private RenderShape pingmod$avoidCoveredModelCollection(BlockState state) {
-        RenderShape renderShape = state.getRenderShape();
+    private RenderShape pingmod$avoidCoveredModelCollection(RenderShape renderShape,
+            @Local(ordinal = 0) BlockState state) {
         if (renderShape != RenderShape.MODEL) {
             return renderShape;
         }
