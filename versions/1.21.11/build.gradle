@@ -59,6 +59,9 @@ sourceSets.test.compileClasspath += sourceSets.client.output + sourceSets.client
 sourceSets.test.runtimeClasspath += sourceSets.client.output + sourceSets.client.runtimeClasspath
 test {
     useJUnitPlatform()
+    // ImmediatelyFast's service loader requires a game launch. Keep it bundled,
+    // but exclude that Modrinth artifact from the headless JUnit worker.
+    classpath = classpath.filter { !it.name.contains("5ZwdcRci") }
     systemProperty "fabric.side", "client"
     systemProperty "fabric.classPathGroups", (sourceSets.main.output + sourceSets.client.output).asPath
     testLogging {
