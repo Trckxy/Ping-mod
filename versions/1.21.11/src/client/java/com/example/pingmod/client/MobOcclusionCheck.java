@@ -157,7 +157,7 @@ public final class MobOcclusionCheck {
                 camera = new Vec3(cameraX, cameraY, cameraZ);
                 cachedCamera = camera;
             }
-            fullyOccluded = checkFullyOccluded(mob, level, camera, bounds);
+            fullyOccluded = checkFullyOccluded(mob, level, camera, bounds, cached);
             checkNanosThisTick += System.nanoTime() - start;
         }
         cached.hiddenFrom = fullyOccluded ? cachedCamera : null;
@@ -165,7 +165,7 @@ public final class MobOcclusionCheck {
         return fullyOccluded;
     }
 
-    private static boolean checkFullyOccluded(Mob mob, Level level, Vec3 camera, AABB bounds) {
+    private static boolean checkFullyOccluded(Mob mob, Level level, Vec3 camera, AABB bounds, CachedResult cached) {
         CollisionContext context = CollisionContext.of(mob);
         double centerX = (bounds.minX + bounds.maxX) * 0.5;
         double centerY = (bounds.minY + bounds.maxY) * 0.5;
@@ -177,13 +177,14 @@ public final class MobOcclusionCheck {
         double absY = Math.abs(dy);
         double absZ = Math.abs(dz);
 
+        int edge = 0;
         if (absX >= absY && absX >= absZ) {
             double x = dx < 0 ? bounds.minX + 0.001 : bounds.maxX - 0.001;
-            if (!isRayBlocked(level, context, camera, new Vec3(x, centerY, centerZ))) return false;
+            if (!isRayBlocked(level, context, camera, cached.center(x, centerY, centerZ))) return false;
             for (double ySample : EDGE_SAMPLE_POINTS) {
                 double yTarget = lerp(bounds.minY, bounds.maxY, ySample);
                 for (double zSample : EDGE_SAMPLE_POINTS) {
-                    if (!isRayBlocked(level, context, camera, new Vec3(
+                    if (!isRayBlocked(level, context, camera, cached.edge(edge++,
                         x,
                         yTarget,
                         lerp(bounds.minZ, bounds.maxZ, zSample)))) return false;
@@ -191,22 +192,22 @@ public final class MobOcclusionCheck {
             }
         } else if (absY >= absZ) {
             double y = dy < 0 ? bounds.minY + 0.001 : bounds.maxY - 0.001;
-            if (!isRayBlocked(level, context, camera, new Vec3(centerX, y, centerZ))) return false;
+            if (!isRayBlocked(level, context, camera, cached.center(centerX, y, centerZ))) return false;
             for (double xSample : EDGE_SAMPLE_POINTS) {
                 double xTarget = lerp(bounds.minX, bounds.maxX, xSample);
                 for (double zSample : EDGE_SAMPLE_POINTS) {
-                    if (!isRayBlocked(level, context, camera, new Vec3(
+                    if (!isRayBlocked(level, context, camera, cached.edge(edge++,
                         xTarget, y,
                         lerp(bounds.minZ, bounds.maxZ, zSample)))) return false;
                 }
             }
         } else {
             double z = dz < 0 ? bounds.minZ + 0.001 : bounds.maxZ - 0.001;
-            if (!isRayBlocked(level, context, camera, new Vec3(centerX, centerY, z))) return false;
+            if (!isRayBlocked(level, context, camera, cached.center(centerX, centerY, z))) return false;
             for (double xSample : EDGE_SAMPLE_POINTS) {
                 double xTarget = lerp(bounds.minX, bounds.maxX, xSample);
                 for (double ySample : EDGE_SAMPLE_POINTS) {
-                    if (!isRayBlocked(level, context, camera, new Vec3(
+                    if (!isRayBlocked(level, context, camera, cached.edge(edge++,
                         xTarget,
                         lerp(bounds.minY, bounds.maxY, ySample),
                         z))) return false;
@@ -237,5 +238,28 @@ public final class MobOcclusionCheck {
         private long nextCheckTick;
         private AABB observedBounds;
         private Vec3 hiddenFrom;
+
+        // Reuse only immutable endpoints. Every ray still checks the current
+        // world with a fresh collision context, even if the mob hasn't moved.
+        private Vec3 center;
+        private Vec3[] edges;
+
+        private Vec3 center(double x, double y, double z) {
+            center = point(center, x, y, z);
+            return center;
+        }
+
+        private Vec3 edge(int index, double x, double y, double z) {
+            // The center ray often exits early, so allocate corners on demand.
+            if (edges == null) edges = new Vec3[4];
+            Vec3 point = point(edges[index], x, y, z);
+            edges[index] = point;
+            return point;
+        }
+
+        private static Vec3 point(Vec3 old, double x, double y, double z) {
+            if (old != null && old.x == x && old.y == y && old.z == z) return old;
+            return new Vec3(x, y, z);
+        }
     }
 }
