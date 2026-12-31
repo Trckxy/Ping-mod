@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -149,6 +152,62 @@ class TerrainPassTest {
             }
         } finally {
             VisibilityConfig.setCameraBlockCullingEnabled(saved);
+        }
+    }
+
+    @Test
+    void publishOnlyWhenEveryDrawHasBothBuffers() throws ReflectiveOperationException {
+        var allocator = new ObjenesisStd();
+        var dispatcher = allocator.newInstance(SectionRenderDispatcher.class);
+        var section = allocator.newInstance(SectionRenderDispatcher.RenderSection.class);
+        var updates = new AtomicInteger();
+        set(dispatcher, "onSectionMeshUpdate", (Consumer<Object>) ignored -> updates.incrementAndGet());
+        set(dispatcher, "chunkUberBuffers", Map.of());
+        set(section, "this$0", dispatcher);
+        var current = new AtomicReference<SectionMesh>();
+        set(section, "sectionMesh", current);
+        var check = section.getClass().getDeclaredMethod("checkSectionMesh", CompiledSectionMesh.class);
+        check.setAccessible(true);
+        var flags = VisibilityConfig.class.getDeclaredField("appliedFlags");
+        var six = VisibilityConfig.class.getDeclaredField("SIX_FACE");
+        flags.setAccessible(true);
+        six.setAccessible(true);
+        int saved = flags.getInt(null);
+        try {
+            for (int mode : new int[]{0, six.getInt(null), 0}) {
+                flags.setInt(null, mode);
+                for (int mask = 1; mask < 8; mask++) {
+                    var mesh = allocator.newInstance(CompiledSectionMesh.class);
+                    var draws = new EnumMap<ChunkSectionLayer, SectionMesh.SectionDraw>(ChunkSectionLayer.class);
+                    var vertices = new EnumMap<ChunkSectionLayer, AtomicBoolean>(ChunkSectionLayer.class);
+                    var indices = new EnumMap<ChunkSectionLayer, AtomicBoolean>(ChunkSectionLayer.class);
+                    for (var layer : ChunkSectionLayer.values()) {
+                        if ((mask & (1 << layer.ordinal())) == 0) continue;
+                        draws.put(layer, new SectionMesh.SectionDraw(6, null, true));
+                        vertices.put(layer, new AtomicBoolean());
+                        indices.put(layer, new AtomicBoolean());
+                    }
+                    set(mesh, "draws", draws);
+                    set(mesh, "vertexBufferUploaded", vertices);
+                    set(mesh, "indexBufferUploaded", indices);
+                    for (int ready = 0; ready < 64; ready++) {
+                        SectionMesh previous = (from, to) -> true;
+                        current.set(previous);
+                        updates.set(0);
+                        for (var layer : draws.keySet()) {
+                            vertices.get(layer).set((ready & (1 << layer.ordinal())) != 0);
+                            indices.get(layer).set((ready & (8 << layer.ordinal())) != 0);
+                        }
+                        boolean complete = (ready & (ready >> 3) & mask) == mask;
+                        check.invoke(section, mesh);
+                        check.invoke(section, mesh);
+                        assertSame(complete ? mesh : previous, current.get());
+                        assertEquals(complete ? 1 : 0, updates.get());
+                    }
+                }
+            }
+        } finally {
+            flags.setInt(null, saved);
         }
     }
 }

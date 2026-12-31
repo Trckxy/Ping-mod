@@ -15,6 +15,7 @@ class ClientRegressionTest {
     @Test
     void clientTargetsLoadWithCarbonHandlers() throws ReflectiveOperationException {
         checkTarget("renderer.LevelRenderer", "beginTerrain", "selectTerrain");
+        checkTarget("renderer.chunk.SectionRenderDispatcher$RenderSection", "uploadLayers");
         checkTarget("renderer.extract.LevelExtractor", "hideOccludedMobs");
         checkTarget("renderer.blockentity.BlockEntityRenderDispatcher", "hideCoveredBlockEntities");
         checkTarget("particle.QuadParticleGroup", "drawParticle");

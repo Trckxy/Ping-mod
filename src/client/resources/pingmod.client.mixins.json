@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "SectionCompilerMixin",
+    "SectionUploadMixin",
     "CameraBlockCullingMixin",
     "LeavesCullMixin",
     "MobRenderMixin",
