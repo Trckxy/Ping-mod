@@ -3,6 +3,7 @@ package com.example.pingmod.client;
 import java.util.Arrays;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import org.junit.jupiter.api.Test;
 import org.objenesis.ObjenesisStd;
@@ -30,6 +31,24 @@ class ClientRegressionTest {
         for (String handler : handlers) {
             assertTrue(Arrays.stream(methods).anyMatch(m -> m.getName().contains("pingmod$" + handler)),
                     name + " missing " + handler);
+        }
+    }
+
+    @Test
+    void blockEntityShortcutsNeverCrossChunkEdges() {
+        for (int origin : new int[]{-29_999_984, -16, 0, 29_999_968}) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    var pos = new BlockPos(origin + x, 15, origin + z);
+                    var chunk = SectionPos.of(pos);
+                    boolean sameColumn = true;
+                    for (Direction face : Direction.values()) {
+                        var neighbor = SectionPos.of(pos.relative(face));
+                        if (neighbor.x() != chunk.x() || neighbor.z() != chunk.z()) sameColumn = false;
+                    }
+                    assertEquals(sameColumn, BlockEntityOcclusionCheck.neighborsShareChunk(pos));
+                }
+            }
         }
     }
 

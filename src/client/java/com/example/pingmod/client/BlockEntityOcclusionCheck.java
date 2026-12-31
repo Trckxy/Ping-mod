@@ -5,9 +5,11 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 public final class BlockEntityOcclusionCheck {
     // This cache resets every tick; cap unusually dense single-tick scenes.
@@ -68,29 +70,45 @@ public final class BlockEntityOcclusionCheck {
         return false;
     }
 
+    static boolean neighborsShareChunk(BlockPos pos) {
+        int x = pos.getX() & 15;
+        int z = pos.getZ() & 15;
+        return x > 0 && x < 15 && z > 0 && z < 15;
+    }
+
     private static boolean checkFullyOccluded(Level level, BlockPos pos, BlockPos.MutableBlockPos neighbor) {
         neighbor.setWithOffset(pos, 0, 1, 0);
-        if (!level.getBlockState(neighbor).isSolidRender()) {
+        BlockGetter blocks = level;
+        // Resolve the loaded column once. At edges or in custom worlds
+        // the level must resolve each neighbor independently.
+        if (level.getClass() == ClientLevel.class && neighborsShareChunk(pos)) {
+            // Level returns air outside build height, even in debug worlds.
+            if (!level.isInValidBounds(neighbor) || pos.getY() <= level.getMinY()) return false;
+            blocks = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (blocks == null) return false;
+        }
+        // Never retain a chunk or a hidden result across calls.
+        if (!blocks.getBlockState(neighbor).isSolidRender()) {
             return false;
         }
         neighbor.setWithOffset(pos, 1, 0, 0);
-        if (!level.getBlockState(neighbor).isSolidRender()) {
+        if (!blocks.getBlockState(neighbor).isSolidRender()) {
             return false;
         }
         neighbor.setWithOffset(pos, -1, 0, 0);
-        if (!level.getBlockState(neighbor).isSolidRender()) {
+        if (!blocks.getBlockState(neighbor).isSolidRender()) {
             return false;
         }
         neighbor.setWithOffset(pos, 0, 0, 1);
-        if (!level.getBlockState(neighbor).isSolidRender()) {
+        if (!blocks.getBlockState(neighbor).isSolidRender()) {
             return false;
         }
         neighbor.setWithOffset(pos, 0, 0, -1);
-        if (!level.getBlockState(neighbor).isSolidRender()) {
+        if (!blocks.getBlockState(neighbor).isSolidRender()) {
             return false;
         }
         neighbor.setWithOffset(pos, 0, -1, 0);
-        return level.getBlockState(neighbor).isSolidRender();
+        return blocks.getBlockState(neighbor).isSolidRender();
     }
 
     private static final class OcclusionCache {
