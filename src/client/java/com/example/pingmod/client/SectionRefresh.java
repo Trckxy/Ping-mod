@@ -45,13 +45,23 @@ final class SectionRefresh {
         columns = BlockPos.spiralAround(origin, view.getViewDistance(), Direction.EAST, Direction.SOUTH).iterator();
     }
 
-    // Match LevelRenderer.compileSections without constructing a SectionPos
-    // and a BlockPos for every dirty mark. The boundary is strictly exclusive.
-    static boolean isNearby(BlockPos camera, int x, int y, int z) {
+    // LevelRenderer requires squared distance below 768. All sections in
+    // one column share the same horizontal distance from this tick's camera.
+    static double nearbyHeightLimitSquared(BlockPos camera, int x, int z) {
         double dx = (x << 4) + 8 - camera.getX();
-        double dy = (y << 4) + 8 - camera.getY();
         double dz = (z << 4) + 8 - camera.getZ();
-        return dx * dx + dy * dy + dz * dz < 768.0;
+        return 768.0 - dx * dx - dz * dz;
+    }
+
+    static boolean isNearby(int cameraY, int sectionY, double heightLimitSquared) {
+        double dy = (sectionY << 4) + 8 - cameraY;
+        return dy * dy < heightLimitSquared;
+    }
+
+    // Count unsuccessful searches too. Check once per four nonempty
+    // sections so even a tall column can yield without timing every lookup.
+    static boolean scanBudgetSpent(int scanned, long start) {
+        return (scanned & 3) == 0 && System.nanoTime() - start >= SCAN_NANOS;
     }
 
     boolean advance(Minecraft client) {
@@ -68,6 +78,7 @@ final class SectionRefresh {
         int nearbyLeft = MAX_NEARBY;
         BlockPos camera = client.options.prioritizeChunkUpdates().get() == PrioritizeChunkUpdates.NEARBY
             ? client.gameRenderer.mainCamera().blockPosition() : null;
+        int cameraY = camera == null ? 0 : camera.getY();
         for (int i = 0; i < MAX_COLUMNS; i++) {
             if (nextSection == 0) {
                 if (!columns.hasNext()) return true;
@@ -84,14 +95,21 @@ final class SectionRefresh {
             var chunk = source.getChunkNow(x, z);
             if (chunk != null) {
                 var sections = chunk.getSections();
+                double heightLimit = camera == null ? 0 : nearbyHeightLimitSquared(camera, x, z);
+                int scanned = 0;
                 for (int index = nextSection; index < sections.length; index++) {
                     var section = sections[index];
                     // Only a solid model can be skipped by six-face. Leaf
                     // settings affect the section emitting each leaf face.
-                    if (section.hasOnlyAir() || !section.maybeHas(affected)) continue;
-                    client.levelExtractor.setSectionDirty(x, bottom + index, z);
-                    if (camera != null && isNearby(camera, x, bottom + index, z)) nearbyLeft--;
-                    if (--remaining == 0 || nearbyLeft == 0) {
+                    if (section.hasOnlyAir()) continue;
+                    if (section.maybeHas(affected)) {
+                        int y = bottom + index;
+                        client.levelExtractor.setSectionDirty(x, y, z);
+                        remaining--;
+                        if (heightLimit > 0 && isNearby(cameraY, y, heightLimit)) nearbyLeft--;
+                    }
+                    // Resume after the inspected section, even when nothing was marked.
+                    if (remaining == 0 || nearbyLeft == 0 || scanBudgetSpent(++scanned, start)) {
                         nextSection = index + 1 < sections.length ? index + 1 : 0;
                         return false;
                     }

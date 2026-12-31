@@ -160,18 +160,29 @@ class ClientRegressionTest {
     }
 
     @Test
+    void refreshChecksElapsedTimeWithinTallColumns() {
+        long expired = System.nanoTime() - 1_000_000L;
+        for (int inspected = 1; inspected <= 128; inspected++) {
+            assertEquals(inspected % 4 == 0, SectionRefresh.scanBudgetSpent(inspected, expired));
+        }
+    }
+
+    @Test
     void refreshMatchesMinecraftNearbyDistance() {
         for (var camera : new BlockPos[]{BlockPos.ZERO, new BlockPos(-8, 8, 24),
                 new BlockPos(29_999_921, -51, -29_999_949)}) {
             var origin = SectionPos.of(camera);
             for (int x = origin.x() - 3; x <= origin.x() + 3; x++)
-                for (int y = origin.y() - 3; y <= origin.y() + 3; y++)
-                    for (int z = origin.z() - 3; z <= origin.z() + 3; z++) {
+                for (int z = origin.z() - 3; z <= origin.z() + 3; z++) {
+                    double limit = SectionRefresh.nearbyHeightLimitSquared(camera, x, z);
+                    for (int y = origin.y() - 3; y <= origin.y() + 3; y++) {
                         double distance = SectionPos.of(x, y, z).center().distSqr(camera);
-                        assertEquals(distance < 768.0, SectionRefresh.isNearby(camera, x, y, z));
+                        assertEquals(distance < 768.0, SectionRefresh.isNearby(camera.getY(), y, limit));
                     }
+                }
         }
-        assertFalse(SectionRefresh.isNearby(new BlockPos(-8, -8, -8), 0, 0, 0));
+        double limit = SectionRefresh.nearbyHeightLimitSquared(new BlockPos(-8, -8, -8), 0, 0);
+        assertFalse(SectionRefresh.isNearby(-8, 0, limit));
     }
 
     @Test
