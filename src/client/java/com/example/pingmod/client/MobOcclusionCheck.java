@@ -7,6 +7,9 @@ import com.example.pingmod.PingMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Guardian;
+import net.minecraft.world.entity.monster.Shulker;
+import net.minecraft.world.entity.monster.illager.Illusioner;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -126,23 +129,12 @@ public final class MobOcclusionCheck {
         Level level = cachedLevel;
         if (level == null || client.level != level || mob.level() != level || mob.isRemoved()) return false;
         CachedResult cached = OCCLUSION_CACHE.get(entity);
-        // A visible cache hit cannot hide anything. Still observe bounds below so
-        // moving mobs restart the stationary timer before we raycast again.
-        if (cached == null || cached.hiddenFrom != null || clientTick >= cached.nextCheckTick) {
-            // Even a cached hidden result must respect mounts, outlines and leashes.
-            if (client.player == null || client.player.isSpectator() || mob.hasIndirectPassenger(client.player)
-                    || client.shouldEntityAppearGlowing(mob) || mob.isLeashed()) {
-                // Once visible, never resurrect the old hidden result if the
-                // exemption ends before this tick's next render pass.
-                if (cached != null) cached.hiddenFrom = null;
-                return false;
-            }
-        }
         if (cached == null) {
-            if (OCCLUSION_CACHE.size() >= MAX_CACHE_ENTRIES) return false;
+            if (OCCLUSION_CACHE.size() >= MAX_CACHE_ENTRIES || mustRender(client, mob)) return false;
             cached = new CachedResult();
             OCCLUSION_CACHE.put(entity, cached);
         }
+        // Observe movement even during cooldown so a moving mob cannot skip the stationary wait.
         cached.lastAccessTick = clientTick;
         AABB bounds = mob.getBoundingBox();
         if (!bounds.equals(cached.observedBounds)) {
@@ -155,8 +147,9 @@ public final class MobOcclusionCheck {
         if (clientTick < cached.nextCheckTick) {
             Vec3 camera = cached.hiddenFrom;
             if (camera == null) return false;
-            if (camera.x == cameraX && camera.y == cameraY && camera.z == cameraZ) return true;
-            // Once the camera moves, stay visible until next tick even if it moves back.
+            if (camera.x == cameraX && camera.y == cameraY && camera.z == cameraZ
+                    && !mustRender(client, mob)) return true;
+            // A camera change or a temporary exemption invalidates this result for the whole tick.
             cached.hiddenFrom = null;
             return false;
         }
@@ -165,6 +158,11 @@ public final class MobOcclusionCheck {
         // Never hide a mob using a result from an old camera position.
         if (cooldownTicks > 0 || checkNanosThisTick >= CHECK_BUDGET_NANOS
                 || checksThisTick >= adaptiveCheckLimit) {
+            return false;
+        }
+        // Only check outlines, riders and effects when we could actually hide this mob.
+        if (mustRender(client, mob)) {
+            cached.hiddenFrom = null;
             return false;
         }
         boolean fullyOccluded = false;
@@ -186,6 +184,18 @@ public final class MobOcclusionCheck {
         cached.hiddenFrom = fullyOccluded ? cachedCamera : null;
         cached.nextCheckTick = clientTick + (fullyOccluded ? 1 : VISIBLE_CACHE_TICKS);
         return fullyOccluded;
+    }
+
+    private static boolean mustRender(Minecraft client, Mob mob) {
+        return client.player == null || client.player.isSpectator() || mob.hasIndirectPassenger(client.player)
+            || client.shouldEntityAppearGlowing(mob) || mob.isLeashed() || hasExtendedVisuals(mob);
+    }
+
+    // Vanilla can draw these effects outside the body sampled by the occlusion rays.
+    static boolean hasExtendedVisuals(Mob mob) {
+        return (mob instanceof Guardian guardian && guardian.hasActiveAttackTarget())
+            || (mob instanceof Shulker shulker && shulker.getRenderPosition(0.0F) != null)
+            || (mob instanceof Illusioner illusioner && illusioner.isInvisible());
     }
 
     private static boolean checkFullyOccluded(Mob mob, Level level, Vec3 camera, AABB bounds, CachedResult cached) {

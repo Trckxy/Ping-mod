@@ -8,6 +8,10 @@ import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.entity.monster.Guardian;
+import net.minecraft.world.entity.monster.Shulker;
+import net.minecraft.world.entity.monster.illager.Illusioner;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objenesis.ObjenesisStd;
@@ -28,6 +32,43 @@ class ClientRegressionTest {
         assertEquals(good, Files.readString(backup));
         Files.delete(primary);
         assertEquals("keep", ConfigFiles.readVisibility(primary, true).getProperty("extra"));
+    }
+
+    @Test
+    void mobBodyCannotHideEffectsOutsideItsBounds() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var factory = new ObjenesisStd();
+        var guardian = factory.newInstance(TestGuardian.class);
+        var shulker = factory.newInstance(TestShulker.class);
+        var illusioner = factory.newInstance(TestIllusioner.class);
+        for (boolean active : new boolean[]{false, true, false}) {
+            guardian.attacking = active;
+            shulker.offset = active ? new Vec3(4, 0, 0) : null;
+            illusioner.copies = active;
+            assertEquals(active, MobOcclusionCheck.hasExtendedVisuals(guardian));
+            assertEquals(active, MobOcclusionCheck.hasExtendedVisuals(shulker));
+            assertEquals(active, MobOcclusionCheck.hasExtendedVisuals(illusioner));
+        }
+    }
+
+    // Objenesis bypasses entity construction, so the test needs no running world.
+    private static class TestGuardian extends Guardian {
+        boolean attacking;
+        TestGuardian() { super(null, null); }
+        @Override public boolean hasActiveAttackTarget() { return attacking; }
+    }
+
+    private static class TestShulker extends Shulker {
+        Vec3 offset;
+        TestShulker() { super(null, null); }
+        @Override public Vec3 getRenderPosition(float partialTick) { return offset; }
+    }
+
+    private static class TestIllusioner extends Illusioner {
+        boolean copies;
+        TestIllusioner() { super(null, null); }
+        @Override public boolean isInvisible() { return copies; }
     }
 
     @Test
