@@ -246,6 +246,11 @@ public final class CameraBlockCulling {
         if (b == null) barriers[base + size] = b = new Barrier();
         if (!b.set(depth, u, v)) return;
 
+        // Only compare against a wall already confirmed ready this pass.
+        // A narrower shadow starting farther away cannot hide another section.
+        // One comparison keeps collection linear even in dense terrain.
+        if (size != 0 && barriers[base].containsShadow(b)) return;
+
         // A compiled mesh can still be waiting for its GPU buffers.
         var slice = dispatcher.getRenderSectionSlice(mesh, ChunkSectionLayer.SOLID);
         if (slice == null || slice.vertexBuffer() == null
@@ -297,6 +302,12 @@ public final class CameraBlockCulling {
             padMaxV = EDGE_EPSILON + TARGET * (1 + Math.abs(maxV));
             minDepth = far + TARGET;
             return true;
+        }
+
+        boolean containsShadow(Barrier other) {
+            return minDepth <= other.minDepth
+                && minU <= other.minU && maxU >= other.maxU
+                && minV <= other.minV && maxV >= other.maxV;
         }
 
         boolean covers(double depth, double u, double v) {

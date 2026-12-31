@@ -1,17 +1,20 @@
 package com.example.pingmod.client;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.chunk.VisibilitySet;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.OptionsRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -30,6 +33,8 @@ class TerrainPassTest {
     private static class Probe extends SectionRenderDispatcher {
         List<ChunkSectionLayer> lookups;
         boolean locked;
+        SectionMesh pending;
+        RenderSectionBufferSlice ready;
 
         private Probe() { super(null, null, null, null); }
         @Override public void lock() { assertFalse(locked); locked = true; }
@@ -37,7 +42,7 @@ class TerrainPassTest {
         @Override public RenderSectionBufferSlice getRenderSectionSlice(SectionMesh mesh, ChunkSectionLayer layer) {
             assertTrue(locked);
             lookups.add(layer);
-            return null;
+            return mesh == pending ? null : ready;
         }
     }
 
@@ -45,6 +50,51 @@ class TerrainPassTest {
         var field = instance.getClass().getDeclaredField(name);
         field.setAccessible(true);
         field.set(instance, value);
+    }
+
+    private static SectionRenderDispatcher.RenderSection wall(ObjenesisStd allocator, int x, int z)
+            throws ReflectiveOperationException {
+        var section = allocator.newInstance(SectionRenderDispatcher.RenderSection.class);
+        var mesh = allocator.newInstance(CompiledSectionMesh.class);
+        set(mesh, "draws", Map.of(ChunkSectionLayer.SOLID, new SectionMesh.SectionDraw(6, null, false)));
+        set(mesh, "visibilitySet", new VisibilitySet());
+        set(section, "sectionMesh", new AtomicReference<>(mesh));
+        set(section, "bb", new AABB(x, 0, z, x + 16, 16, z + 16));
+        return section;
+    }
+
+    @Test
+    void skipOnlyShadowsContainedByAReadyWallInThisPass() throws ReflectiveOperationException {
+        var allocator = new ObjenesisStd();
+        var probe = allocator.newInstance(Probe.class);
+        probe.lookups = new ArrayList<>();
+        // Only buffer presence is needed. Any real GPU operation would fail this test.
+        var buffer = (GpuBuffer) Proxy.newProxyInstance(GpuBuffer.class.getClassLoader(),
+            new Class<?>[]{GpuBuffer.class}, (proxy, method, args) -> { throw new AssertionError(method); });
+        probe.ready = new SectionRenderDispatcher.RenderSectionBufferSlice(buffer, 0, null, 0);
+        var camera = allocator.newInstance(CameraRenderState.class);
+        camera.initialized = camera.smartCull = true;
+        camera.pos = new Vec3(8, 8, 8);
+        camera.projectionMatrix = new Matrix4f().perspective(1f, 1f, 0.05f, 500f);
+        camera.cullFrustum = allocator.newInstance(Frustum.class);
+        var near = wall(allocator, 0, 16);
+        var far = wall(allocator, 0, 48);
+        var side = wall(allocator, 16, 48);
+        var culling = new CameraBlockCulling();
+        probe.lock();
+        try {
+            for (boolean pending : new boolean[]{false, true, false}) {
+                probe.pending = pending ? near.getSectionMesh() : null;
+                probe.lookups.clear();
+                assertTrue(culling.begin(camera, 2000, 300));
+                culling.collect(List.of(near, far, side), probe);
+                assertEquals(pending ? 3 : 2, probe.lookups.size());
+                assertEquals(!pending, culling.hidden(new AABB(0, 0, 64, 16, 16, 80)));
+                assertTrue(culling.hidden(new AABB(0, 0, 160, 16, 16, 176)));
+            }
+        } finally {
+            probe.unlock();
+        }
     }
 
     @Test
