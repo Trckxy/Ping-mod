@@ -1,6 +1,14 @@
 package com.example.pingmod.client;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
+import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.feature.QuadParticleFeatureRenderer;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.client.Camera;
 import net.minecraft.client.particle.ParticleGroup;
 import net.minecraft.client.particle.QuadParticleGroup;
@@ -16,6 +24,91 @@ import org.objenesis.ObjenesisStd;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ParticlePassTest {
+    @Test
+    void onlySkipTransformForActiveCullingWithNoPreparedGroups() throws ReflectiveOperationException {
+        var renderer = new QuadParticleFeatureRenderer();
+        var hook = Arrays.stream(renderer.getClass().getDeclaredMethods())
+            .filter(m -> m.getName().contains("pingmod$skipIdleTransform")).findFirst().orElseThrow();
+        hook.setAccessible(true);
+        var groups = renderer.getClass().getDeclaredField("groups");
+        groups.setAccessible(true);
+        boolean saved = ParticleCullingConfig.isEnabled();
+        try {
+            ParticleCullingConfig.setEnabled(true);
+            // An empty frame needs no graphics device.
+            renderer.finishPrepare(null);
+            var list = (List<?>) groups.get(renderer);
+            for (boolean enabled : new boolean[]{false, true}) {
+                ParticleCullingConfig.setEnabled(enabled);
+                for (boolean empty : new boolean[]{true, false, true}) {
+                    if (empty) list.clear();
+                    else list.add(null);
+                    var callback = new CallbackInfo("finishPrepare", true);
+                    hook.invoke(renderer, callback);
+                    assertEquals(enabled && empty, callback.isCancelled());
+                }
+            }
+        } finally {
+            ParticleCullingConfig.setEnabled(saved);
+        }
+    }
+
+    private static final class ViewSlot implements LocalRef<Frustum> {
+        Frustum copy;
+        public Frustum get() { return copy; }
+        public void set(Frustum value) { copy = value; }
+    }
+
+    @Test
+    void reuseOnlyCompletedParticleViewsAndResetOffset() throws ReflectiveOperationException {
+        var owner = LevelExtractor.class;
+        var renderer = new ObjenesisStd().newInstance(owner);
+        var field = owner.getDeclaredField("pingmod$spareFrustum");
+        field.setAccessible(true);
+        field.set(renderer, new AtomicReference<Frustum>());
+        var borrow = Arrays.stream(owner.getDeclaredMethods())
+            .filter(m -> m.getName().contains("pingmod$particleView") && m.getParameterCount() == 3)
+            .findFirst().orElseThrow();
+        var release = Arrays.stream(owner.getDeclaredMethods())
+            .filter(m -> m.getName().contains("pingmod$returnParticleView")).findFirst().orElseThrow();
+        borrow.setAccessible(true);
+        release.setAccessible(true);
+        var camera = new Frustum(new Matrix4f(), new Matrix4f());
+        int[] copies = {0};
+        Operation<Frustum> original = args -> {
+            copies[0]++;
+            return new Frustum((Frustum) args[0]);
+        };
+        boolean saved = ParticleCullingConfig.isEnabled();
+        try {
+            ParticleCullingConfig.setEnabled(true);
+            for (int i = 0; i < 1000; i++) {
+                camera.prepare(i, 0, 0);
+                var slot = new ViewSlot();
+                var copy = (Frustum) borrow.invoke(renderer, camera, original, slot);
+                assertNotSame(camera, copy);
+                copy.offset(-3);
+                var expected = new Frustum(camera).offset(-3);
+                for (int z = -6; z <= 6; z++)
+                    assertEquals(expected.pointInFrustum(i, 0, z), copy.pointInFrustum(i, 0, z));
+                assertTrue(camera.pointInFrustum(i, 0, 0));
+                release.invoke(renderer, null, slot);
+            }
+            assertEquals(1, copies[0]);
+            var outer = new ViewSlot();
+            var inner = new ViewSlot();
+            assertNotSame(borrow.invoke(renderer, camera, original, outer),
+                          borrow.invoke(renderer, camera, original, inner));
+            release.invoke(renderer, null, inner);
+            release.invoke(renderer, null, outer);
+            ParticleCullingConfig.setEnabled(false);
+            assertNotSame(outer.get(), borrow.invoke(renderer, camera, original, new ViewSlot()));
+            assertEquals(3, copies[0]);
+        } finally {
+            ParticleCullingConfig.setEnabled(saved);
+        }
+    }
+
     private static final class Probe extends SingleQuadParticle {
         int drawn;
         int inspected;
@@ -36,9 +129,10 @@ class ParticlePassTest {
     private static final class View extends Camera {
         boolean ready;
         Vec3 eye;
+        int reads;
 
-        @Override public boolean isInitialized() { return ready; }
-        @Override public Vec3 position() { return eye; }
+        @Override public boolean isInitialized() { reads++; return ready; }
+        @Override public Vec3 position() { reads++; return eye; }
     }
 
     @Test
@@ -65,6 +159,11 @@ class ParticlePassTest {
             ParticleCullingConfig.setEnabled(true);
             group.extractRenderState(frustum, view, 0);
             assertEquals(0, particle.drawn);
+            assertEquals(0, view.reads);
+            particles.clear();
+            for (int i = 0; i < 1000; i++) group.extractRenderState(frustum, view, 0);
+            assertEquals(0, view.reads);
+            particles.add(particle);
             frustum.visible = true;
             group.extractRenderState(frustum, view, 0);
             assertEquals(1, particle.drawn);

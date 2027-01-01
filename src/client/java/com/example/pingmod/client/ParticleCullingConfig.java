@@ -57,6 +57,10 @@ public final class ParticleCullingConfig {
         PingMod.LOGGER.warn("Particle check failed. Rendering particles normally until toggled off and on.", cause);
     }
 
+    public static boolean isActive() {
+        return active;
+    }
+
     public static boolean isEnabled() {
         return enabled;
     }

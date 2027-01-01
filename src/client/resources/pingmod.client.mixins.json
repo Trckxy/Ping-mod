@@ -11,6 +11,8 @@
     "MobRenderMixin",
     "BlockEntityRenderMixin",
     "ParticleCullingMixin",
+    "ParticleFrustumMixin",
+    "ParticleTransformMixin",
     "accessor.OptionsSubScreenAccessor",
     "RenderDistanceSaveMixin",
     "VideoSettingsScreenMixin"
